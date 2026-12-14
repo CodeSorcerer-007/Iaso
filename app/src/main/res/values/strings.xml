@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Iaso</string>
-    <string name="tagline">Calm, trustworthy medicine routine manager</string>
+    <string name="tagline">Calm daily medicine care</string>
 
     <!-- Navigation Labels -->
     <string name="nav_today">Today</string>
@@ -11,24 +11,82 @@
     <!-- Notification Channels -->
     <string name="notification_channel_reminders_name">Medicine Reminders</string>
     <string name="notification_channel_reminders_desc">Timely, actionable alerts for your scheduled medicine doses</string>
-    <string name="notification_channel_refills_name">Refills &amp; Inventory</string>
-    <string name="notification_channel_refills_desc">Non-urgent alerts when your medicine supply is running low</string>
-    <string name="notification_channel_diagnostics_name">Diagnostics &amp; Tests</string>
-    <string name="notification_channel_diagnostics_desc">System health and reminder verification test notifications</string>
+    <string name="notification_channel_refills_name">Refills &amp; Stock</string>
+    <string name="notification_channel_refills_desc">Alerts when a medicine supply runs low</string>
+    <string name="notification_channel_diagnostics_name">Reminder Tests</string>
+    <string name="notification_channel_diagnostics_desc">Test alerts to verify sound, vibration, and lock-screen delivery</string>
 
-    <!-- Actions -->
+    <!-- Core Actions -->
+    <string name="action_take">Take</string>
+    <string name="action_take_early">Take early</string>
     <string name="action_taken">Taken</string>
     <string name="action_snooze">Snooze</string>
     <string name="action_skip">Skip</string>
     <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_delete">Delete</string>
-    <string name="action_pause">Pause Schedule</string>
-    <string name="action_resume">Resume Schedule</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_back">Back</string>
+    <string name="action_close">Close</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_refill">Refill</string>
+    <string name="action_done">Done</string>
 
     <!-- Notification Strings -->
-    <string name="notification_reminder_title">Time for %1$s</string>
-    <string name="notification_reminder_text">Scheduled: %1$s • %2$s</string>
+    <string name="notification_dose_title">Time for %1$s</string>
+    <string name="notification_action_snooze_fmt">Snooze (%1$dm)</string>
     <string name="notification_privacy_title">Medicine Reminder</string>
-    <string name="notification_privacy_text">You have a scheduled dose due now.</string>
+    <string name="notification_privacy_text">Open Iaso to view details.</string>
+    <string name="notification_refill_title">Low supply: %1$s</string>
+    <string name="notification_refill_text">%1$s %2$s left. Tap to log a refill.</string>
+    <string name="notification_refill_privacy_title">Medicine Supply Alert</string>
+    <string name="notification_test_title">Iaso test alert</string>
+    <string name="notification_test_text">Sound, vibration, and notifications are working.</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_title">Remember every dose,\nwithout the clutter.</string>
+    <string name="onboarding_subtitle">On-time reminders, simple one-tap check-offs, and private offline storage on your phone.</string>
+    <string name="onboarding_point_alarms_title">Reliable Android reminders</string>
+    <string name="onboarding_point_alarms_desc">Take, Snooze, or Skip directly from your notification shade with gentle vibration.</string>
+    <string name="onboarding_point_privacy_title">Private on your phone</string>
+    <string name="onboarding_point_privacy_desc">No accounts, no cloud sync, and hidden medicine names on your lock screen by default.</string>
+    <string name="onboarding_enable_notifications">Allow Reminders</string>
+    <string name="onboarding_notifications_enabled">Reminders Allowed</string>
+    <string name="onboarding_send_test">Send Test Alert</string>
+    <string name="onboarding_get_started">Get Started</string>
+
+    <!-- Today -->
+    <string name="today_return_to_today">Return to Today</string>
+    <string name="today_previous_day_cd">Previous day</string>
+    <string name="today_next_day_cd">Next day</string>
+    <string name="today_next_up">Next up</string>
+    <string name="today_due_now_section">Due now</string>
+    <string name="today_snoozed_section">Snoozed</string>
+    <string name="today_upcoming_section">Later</string>
+    <string name="today_completed_section">Completed</string>
+    <string name="today_empty_title">Nothing scheduled</string>
+    <string name="today_empty_subtitle">Add your first medicine to see your daily routine here.</string>
+    <string name="today_add_medicine">Add Medicine</string>
+    <string name="today_all_caught_up_title">All caught up</string>
+    <string name="today_all_caught_up_subtitle">Every scheduled dose for this day has been handled.</string>
+    <string name="today_low_stock_banner">%1$s low on stock — tap to check Refills</string>
+
+    <!-- Medicines & Refills -->
+    <string name="medicines_title">Medicines</string>
+    <string name="medicines_search_hint">Search medicines</string>
+    <string name="medicines_refills">Refills</string>
+    <string name="refills_title">Refills &amp; Stock</string>
+
+    <!-- History & Settings -->
+    <string name="history_title">History</string>
+    <string name="settings_title">Settings</string>
+    <string name="diagnostics_title">Reminder Health</string>
+    <string name="help_title">Help &amp; Privacy</string>
+
+    <!-- App Lock -->
+    <string name="app_lock_title">Iaso is Locked</string>
+    <string name="app_lock_subtitle">Enter your 4-digit PIN to view your medicines.</string>
+    <string name="app_lock_wrong_pin">Incorrect PIN. Try again.</string>
+    <string name="app_lock_use_biometric">Use Biometric Unlock</string>
 </resources>

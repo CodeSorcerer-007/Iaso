@@ -1,289 +1,294 @@
 package com.iaso.app.feature.medicines
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.iaso.app.core.model.Medicine
-import com.iaso.app.core.model.MedicineCategory
+import com.iaso.app.R
+import com.iaso.app.core.designsystem.IasoThemeTokens
+import com.iaso.app.core.designsystem.StatusBadge
+import com.iaso.app.core.designsystem.SwissSurfaceCard
 import com.iaso.app.core.model.MedicineStatus
+import com.iaso.app.core.util.Formatters
 
 @Composable
 fun MedicineListScreen(
     viewModel: MedicineViewModel,
-    onNavigateToAddMedicine: () -> Unit,
-    onNavigateToMedicineDetail: (String) -> Unit,
-    modifier: Modifier = Modifier
+    onAddMedicineClick: () -> Unit,
+    onMedicineClick: (String) -> Unit,
+    onOpenRefills: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    var medicineToDelete by remember { mutableStateOf<Medicine?>(null) }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = onNavigateToAddMedicine,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Medicine")
-            }
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
-                .padding(horizontal = 16.dp)
-        ) {
-            Text(
-                text = "Medicines & Routines",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 16.dp, bottom = 12.dp)
-            )
+                Text(
+                    text = stringResource(R.string.medicines_title),
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.semantics { heading() }
+                )
 
-            // Search Bar
+                OutlinedButton(
+                    onClick = onOpenRefills,
+                    shape = RoundedCornerShape(100.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    border = BorderStroke(1.dp, IasoThemeTokens.extended.hairlineBorder)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Inventory2,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = if (uiState.lowStockCount > 0) IasoThemeTokens.extended.warning else MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (uiState.lowStockCount > 0) {
+                            "${stringResource(R.string.medicines_refills)} (${uiState.lowStockCount})"
+                        } else {
+                            stringResource(R.string.medicines_refills)
+                        },
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
             OutlinedTextField(
                 value = uiState.searchQuery,
                 onValueChange = viewModel::onSearchQueryChanged,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search by medicine or generic name...") },
+                placeholder = { Text(stringResource(R.string.medicines_search_hint)) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (uiState.searchQuery.isNotBlank()) {
-                        IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Clear")
-                        }
-                    }
-                },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Category Filter Chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
-                    selected = uiState.selectedCategory == null,
-                    onClick = { viewModel.onCategoryFilterSelected(null) },
-                    label = { Text("All") }
-                )
-                MedicineCategory.entries.forEach { category ->
+                item {
                     FilterChip(
-                        selected = uiState.selectedCategory == category,
+                        selected = uiState.selectedStatus == null,
+                        onClick = { viewModel.onStatusFilterSelected(null) },
+                        label = { Text("All") }
+                    )
+                }
+                items(MedicineStatus.entries) { status ->
+                    FilterChip(
+                        selected = uiState.selectedStatus == status,
                         onClick = {
-                            viewModel.onCategoryFilterSelected(
-                                if (uiState.selectedCategory == category) null else category
+                            viewModel.onStatusFilterSelected(
+                                if (uiState.selectedStatus == status) null else status
                             )
                         },
-                        label = { Text(category.displayName) }
+                        label = {
+                            Text(status.name.lowercase().replaceFirstChar { it.uppercase() })
+                        }
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Medicine List
-            if (uiState.medicines.isEmpty()) {
-                EmptyMedicinesPlaceholder(onAdd = onNavigateToAddMedicine)
+            if (uiState.medicines.isEmpty() && !uiState.isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Medication,
+                            contentDescription = null,
+                            modifier = Modifier.size(44.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = if (uiState.searchQuery.isBlank() && uiState.selectedStatus == null) {
+                                "No medicines added"
+                            } else {
+                                "No matching medicines"
+                            },
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Tap + to set up a reminder schedule or as-needed tracker.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(onClick = onAddMedicineClick, shape = RoundedCornerShape(100.dp)) {
+                            Text("Add Medicine")
+                        }
+                    }
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(uiState.medicines, key = { it.medicine.id }) { item ->
                         MedicineCard(
-                            medicine = item.medicine,
-                            onClick = { onNavigateToMedicineDetail(item.medicine.id) },
-                            onPauseResume = {
-                                if (item.medicine.status == MedicineStatus.ACTIVE) {
-                                    viewModel.pauseMedicine(item.medicine.id)
-                                } else {
-                                    viewModel.resumeMedicine(item.medicine.id)
-                                }
-                            },
-                            onDelete = { medicineToDelete = item.medicine }
+                            item = item,
+                            onClick = { onMedicineClick(item.medicine.id) }
                         )
                     }
-                    item { Spacer(modifier = Modifier.height(72.dp)) }
                 }
             }
         }
-    }
 
-    medicineToDelete?.let { med ->
-        AlertDialog(
-            onDismissRequest = { medicineToDelete = null },
-            title = { Text("Delete ${med.name}?") },
-            text = { Text("This will permanently remove ${med.name}, its schedules, and future reminders. Historical dose records will remain in audit history.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteMedicine(med.id)
-                        medicineToDelete = null
-                    }
-                ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { medicineToDelete = null }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-fun MedicineCard(
-    medicine: Medicine,
-    onClick: () -> Unit,
-    onPauseResume: () -> Unit,
-    onDelete: () -> Unit
-) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (medicine.status == MedicineStatus.PAUSED)
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-            else MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp).fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+        FloatingActionButton(
+            onClick = onAddMedicineClick,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = medicine.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (medicine.status == MedicineStatus.PAUSED) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "(Paused)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-                Text(
-                    text = listOfNotNull(
-                        medicine.strength,
-                        medicine.category.displayName,
-                        medicine.dosageFormAndRoute
-                    ).joinToString(" • "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (!medicine.instructions.isNullOrBlank()) {
-                    Text(
-                        text = "Note: ${medicine.instructions}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary
-                    )
-                }
-            }
-
-            IconButton(onClick = onPauseResume) {
-                Icon(
-                    imageVector = if (medicine.status == MedicineStatus.ACTIVE) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (medicine.status == MedicineStatus.ACTIVE) "Pause" else "Resume"
-                )
-            }
-
-            IconButton(onClick = onDelete) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = "Delete",
-                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
-                )
-            }
+            Icon(Icons.Default.Add, contentDescription = "Add Medicine")
         }
     }
 }
 
 @Composable
-fun EmptyMedicinesPlaceholder(onAdd: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+private fun MedicineCard(
+    item: MedicineItemUi,
+    onClick: () -> Unit
+) {
+    val med = item.medicine
+    val ext = IasoThemeTokens.extended
+    val (bg, fg, label) = when (med.status) {
+        MedicineStatus.ACTIVE -> Triple(ext.takenBg, ext.takenFg, "Active")
+        MedicineStatus.PAUSED -> Triple(ext.snoozedBg, ext.snoozedFg, "Paused")
+        MedicineStatus.COMPLETED -> Triple(ext.takenBg, ext.takenFg, "Completed")
+        MedicineStatus.ARCHIVED -> Triple(ext.skippedBg, ext.skippedFg, "Archived")
+    }
+
+    val doseSummary = Formatters.formatDoseDescription(med.defaultDoseAmount, med.doseUnit, med.strength)
+    val scheduleSummary = item.rules.firstOrNull()?.toPlainLanguageDescription()
+
+    SwissSurfaceCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
     ) {
-        Icon(
-            Icons.Default.Medication,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.height(56.dp).width(56.dp)
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "No medicines found",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Keep track of your prescriptions, vitamins, and routines.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(20.dp))
-        androidx.compose.material3.Button(onClick = onAdd) {
-            Text("Add Your First Medicine")
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = med.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = doseSummary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                StatusBadge(text = label, backgroundColor = bg, contentColor = fg)
+            }
+
+            if (!scheduleSummary.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = scheduleSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            val inv = item.inventory
+            if (inv != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "${Formatters.formatAmount(inv.currentStock)} ${inv.unit} left",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (inv.isLowStock) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (inv.isLowStock) {
+                        StatusBadge(
+                            text = "Low stock",
+                            backgroundColor = ext.snoozedBg,
+                            contentColor = ext.snoozedFg
+                        )
+                    }
+                }
+            }
         }
     }
 }

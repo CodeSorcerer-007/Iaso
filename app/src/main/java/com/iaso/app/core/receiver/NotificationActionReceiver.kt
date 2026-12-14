@@ -7,6 +7,7 @@ import com.iaso.app.IasoApplication
 import com.iaso.app.core.model.ActionSource
 import com.iaso.app.core.model.DoseState
 import com.iaso.app.core.notifications.NotificationHelper
+import com.iaso.app.core.util.HapticHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -35,7 +36,6 @@ class NotificationActionReceiver : BroadcastReceiver() {
             else -> return
         }
 
-        // Cancel notification immediately for responsive user feedback
         if (notificationId != -1) {
             NotificationHelper(context).cancelNotification(notificationId)
         }
@@ -45,6 +45,14 @@ class NotificationActionReceiver : BroadcastReceiver() {
             try {
                 val app = context.applicationContext as IasoApplication
                 val prefs = app.preferencesRepository.userPreferencesFlow.first()
+
+                if (prefs.hapticsEnabled) {
+                    if (targetState == DoseState.TAKEN) {
+                        HapticHelper.vibrateDoseTaken(context)
+                    } else {
+                        HapticHelper.vibrateSoftTick(context)
+                    }
+                }
 
                 app.repository.recordDoseAction(
                     doseInstanceId = doseInstanceId,

@@ -210,4 +210,30 @@ class DoseInstanceGeneratorTest {
         assertThat(instances[0].scheduledDateTime.toLocalDate()).isEqualTo(LocalDate.of(2026, 11, 26))
         assertThat(instances[1].scheduledDateTime.toLocalDate()).isEqualTo(LocalDate.of(2026, 11, 27))
     }
+
+    @Test
+    fun specificDates_generatesOnlyOnChosenDatesAndFormatsDoseCleanly() {
+        val rule = ScheduleRule(
+            id = "rule-specific",
+            medicineId = sampleMedicine.id,
+            type = ScheduleType.SPECIFIC_DATES,
+            specificDates = listOf(LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 5)),
+            timesOfDay = listOf(LocalTime.of(9, 30)),
+            startDate = LocalDate.of(2026, 12, 1),
+            dosageAmount = 1.0,
+            doseUnit = "capsule"
+        )
+
+        val from = LocalDateTime.of(2026, 12, 1, 0, 0)
+        val to = LocalDateTime.of(2026, 12, 7, 23, 59)
+
+        val instances = generator.generateInstancesForRule(sampleMedicine, rule, from, to)
+
+        assertThat(instances).hasSize(2)
+        assertThat(instances.map { it.scheduledDateTime.toLocalDate() }).containsExactly(
+            LocalDate.of(2026, 12, 2),
+            LocalDate.of(2026, 12, 5)
+        ).inOrder()
+        assertThat(instances[0].doseText).isEqualTo("1 capsule · 500 mg")
+    }
 }

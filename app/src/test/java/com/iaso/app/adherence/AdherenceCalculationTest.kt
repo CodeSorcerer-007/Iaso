@@ -14,14 +14,15 @@ class AdherenceCalculationTest {
             skippedCount = 1,
             missedCount = 0
         )
-        // 3 of 4 = 75%
         assertThat(stats.completionPercentage).isEqualTo(75)
+        assertThat(stats.completionFraction).isWithin(0.001f).of(0.75f)
     }
 
     @Test
-    fun adherencePercentage_handlesZeroTotalGracefully() {
+    fun adherencePercentage_handlesZeroTotalWithoutFake100() {
         val stats = AdherenceStats(totalScheduled = 0)
-        assertThat(stats.completionPercentage).isEqualTo(100)
+        assertThat(stats.completionPercentage).isEqualTo(0)
+        assertThat(stats.completionFraction).isWithin(0.001f).of(0f)
     }
 
     @Test
@@ -33,5 +34,6 @@ class AdherenceCalculationTest {
             missedCount = 0
         )
         assertThat(stats.completionPercentage).isEqualTo(100)
+        assertThat(stats.completionFraction).isWithin(0.001f).of(1.0f)
     }
 }

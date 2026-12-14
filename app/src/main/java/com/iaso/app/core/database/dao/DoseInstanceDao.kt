@@ -6,7 +6,6 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.iaso.app.core.database.entity.DoseInstanceEntity
-import com.iaso.app.core.model.DoseState
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDateTime
 
@@ -30,26 +29,35 @@ interface DoseInstanceDao {
     @Query("SELECT * FROM dose_instances WHERE scheduledDateTime BETWEEN :startDateTime AND :endDateTime ORDER BY scheduledDateTime ASC")
     suspend fun getInstancesBetween(startDateTime: LocalDateTime, endDateTime: LocalDateTime): List<DoseInstanceEntity>
 
-    @Query("SELECT * FROM dose_instances WHERE medicineId = :medicineId ORDER BY scheduledDateTime DESC")
-    fun getHistoryForMedicineFlow(medicineId: String): Flow<List<DoseInstanceEntity>>
+    @Query("SELECT * FROM dose_instances WHERE medicineId = :medicineId AND (state != 'UPCOMING' OR scheduledDateTime <= :upTo) ORDER BY scheduledDateTime DESC")
+    fun getHistoryForMedicineFlow(medicineId: String, upTo: LocalDateTime): Flow<List<DoseInstanceEntity>>
 
-    @Query("SELECT * FROM dose_instances WHERE state IN ('UPCOMING', 'DUE', 'SNOOZED') AND scheduledDateTime <= :until ORDER BY scheduledDateTime ASC")
+    @Query("SELECT * FROM dose_instances WHERE state IN ('UPCOMING', 'DUE', 'SNOOZED') AND ((snoozeUntil IS NOT NULL AND snoozeUntil <= :until) OR (snoozeUntil IS NULL AND scheduledDateTime <= :until)) ORDER BY COALESCE(snoozeUntil, scheduledDateTime) ASC")
     suspend fun getDueOrUpcomingBefore(until: LocalDateTime): List<DoseInstanceEntity>
 
-    @Query("SELECT * FROM dose_instances WHERE state IN ('UPCOMING', 'DUE', 'SNOOZED') AND scheduledDateTime > :from ORDER BY scheduledDateTime ASC LIMIT 1")
+    @Query("SELECT * FROM dose_instances WHERE state IN ('UPCOMING', 'DUE', 'SNOOZED') AND COALESCE(snoozeUntil, scheduledDateTime) > :from ORDER BY COALESCE(snoozeUntil, scheduledDateTime) ASC LIMIT 1")
     suspend fun getNextScheduledDose(from: LocalDateTime): DoseInstanceEntity?
 
-    @Query("SELECT * FROM dose_instances WHERE state IN ('UPCOMING', 'DUE') AND scheduledDateTime < :cutoff")
+    @Query("SELECT * FROM dose_instances WHERE (state IN ('UPCOMING', 'DUE') AND scheduledDateTime < :cutoff) OR (state = 'SNOOZED' AND snoozeUntil IS NOT NULL AND snoozeUntil < :cutoff)")
     suspend fun getOverdueUnresolved(cutoff: LocalDateTime): List<DoseInstanceEntity>
 
-    @Query("DELETE FROM dose_instances WHERE medicineId = :medicineId AND state = 'UPCOMING' AND scheduledDateTime > :after")
+    @Query("SELECT id FROM dose_instances WHERE medicineId = :medicineId AND state IN ('UPCOMING', 'DUE', 'SNOOZED') AND scheduledDateTime > :after")
+    suspend fun getFutureActiveIdsForMedicine(medicineId: String, after: LocalDateTime): List<String>
+
+    @Query("SELECT id FROM dose_instances WHERE medicineId = :medicineId AND state IN ('UPCOMING', 'DUE', 'SNOOZED')")
+    suspend fun getActiveIdsForMedicine(medicineId: String): List<String>
+
+    @Query("SELECT id FROM dose_instances WHERE state IN ('UPCOMING', 'DUE', 'SNOOZED')")
+    suspend fun getAllActiveIds(): List<String>
+
+    @Query("DELETE FROM dose_instances WHERE medicineId = :medicineId AND state IN ('UPCOMING', 'SNOOZED') AND scheduledDateTime > :after")
     suspend fun deleteFutureUpcomingForMedicine(medicineId: String, after: LocalDateTime)
 
     @Query("DELETE FROM dose_instances WHERE id = :id")
     suspend fun deleteById(id: String)
 
-    @Query("SELECT * FROM dose_instances ORDER BY scheduledDateTime DESC")
-    fun getAllHistoryFlow(): Flow<List<DoseInstanceEntity>>
+    @Query("SELECT * FROM dose_instances WHERE state != 'UPCOMING' OR scheduledDateTime <= :upTo ORDER BY COALESCE(snoozeUntil, scheduledDateTime) DESC")
+    fun getAllHistoryFlow(upTo: LocalDateTime): Flow<List<DoseInstanceEntity>>
 
     @Query("SELECT * FROM dose_instances")
     suspend fun getAllSnapshot(): List<DoseInstanceEntity>

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.iaso.app.core.model.DoseInstance
+import com.iaso.app.core.model.DoseState
 import com.iaso.app.core.receiver.AlarmReceiver
 import java.time.ZoneId
 
@@ -43,6 +44,11 @@ class AndroidAlarmScheduler(private val context: Context) : AlarmScheduler {
         var count = 0
 
         for (instance in instances) {
+            if (instance.state !in setOf(DoseState.UPCOMING, DoseState.DUE, DoseState.SNOOZED)) {
+                cancelAlarm(instance.id)
+                continue
+            }
+
             val zone = runCatching { ZoneId.of(instance.zoneId) }.getOrElse { ZoneId.systemDefault() }
             val triggerMillis = instance.snoozeUntil?.atZone(zone)?.toInstant()?.toEpochMilli()
                 ?: instance.scheduledDateTime.atZone(zone).toInstant().toEpochMilli()
@@ -76,7 +82,6 @@ class AndroidAlarmScheduler(private val context: Context) : AlarmScheduler {
                         pendingIntent
                     )
                 } else {
-                    // Fallback for devices where exact alarm permission is missing
                     alarmManager.setAndAllowWhileIdle(
                         AlarmManager.RTC_WAKEUP,
                         triggerMillis,
@@ -91,7 +96,6 @@ class AndroidAlarmScheduler(private val context: Context) : AlarmScheduler {
                 lastError = null
             } catch (e: SecurityException) {
                 lastError = "Exact alarm permission denied: ${e.message}"
-                // Attempt inexact fallback
                 try {
                     alarmManager.setAndAllowWhileIdle(
                         AlarmManager.RTC_WAKEUP,
@@ -100,7 +104,7 @@ class AndroidAlarmScheduler(private val context: Context) : AlarmScheduler {
                     )
                     count++
                 } catch (fallbackEx: Exception) {
-                    lastError = "Alarm scheduling failed completely: ${fallbackEx.message}"
+                    lastError = "Alarm scheduling failed: ${fallbackEx.message}"
                 }
             } catch (e: Exception) {
                 lastError = "Unexpected scheduling failure: ${e.message}"
@@ -128,6 +132,14 @@ class AndroidAlarmScheduler(private val context: Context) : AlarmScheduler {
             alarmManager.cancel(pendingIntent)
             pendingIntent.cancel()
         }
+        if (nextAlarmInstanceId == instanceId) {
+            nextAlarmInstanceId = null
+            nextAlarmEpochMillis = null
+        }
+    }
+
+    override fun cancelAlarms(instanceIds: List<String>) {
+        instanceIds.forEach { cancelAlarm(it) }
     }
 
     override fun getDiagnosticStatus(): AlarmDiagnosticStatus {

@@ -35,5 +35,8 @@ interface ScheduleRuleDao {
     suspend fun getAllActiveRules(): List<ScheduleRuleEntity>
 
     @Query("SELECT * FROM schedule_rules")
+    fun getAllFlow(): Flow<List<ScheduleRuleEntity>>
+
+    @Query("SELECT * FROM schedule_rules")
     suspend fun getAllSnapshot(): List<ScheduleRuleEntity>
 }

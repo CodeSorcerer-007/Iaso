@@ -6,10 +6,12 @@ import com.iaso.app.core.backup.BackupManager
 import com.iaso.app.core.datastore.UserPreferences
 import com.iaso.app.core.datastore.UserPreferencesRepository
 import com.iaso.app.core.repository.IasoRepository
+import com.iaso.app.core.security.AppLockCrypto
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalTime
 
 class SettingsViewModel(
     private val preferencesRepository: UserPreferencesRepository,
@@ -36,9 +38,40 @@ class SettingsViewModel(
         }
     }
 
-    fun toggleAppLock(enabled: Boolean, pin: String?) {
+    fun toggle24HourFormat(enabled: Boolean) {
         viewModelScope.launch {
-            preferencesRepository.setAppLock(enabled, pin)
+            preferencesRepository.setUse24HourFormat(enabled)
+        }
+    }
+
+    fun toggleHaptics(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setHapticsEnabled(enabled)
+        }
+    }
+
+    fun setQuietHours(enabled: Boolean, start: LocalTime, end: LocalTime) {
+        viewModelScope.launch {
+            preferencesRepository.setQuietHours(enabled, start, end)
+        }
+    }
+
+    fun enableAppLockWithPin(pin: String, biometricEnabled: Boolean) {
+        viewModelScope.launch {
+            val hash = AppLockCrypto.hashPin(pin)
+            preferencesRepository.setAppLock(enabled = true, pinHash = hash, biometricEnabled = biometricEnabled)
+        }
+    }
+
+    fun disableAppLock() {
+        viewModelScope.launch {
+            preferencesRepository.setAppLock(enabled = false, pinHash = null, biometricEnabled = false)
+        }
+    }
+
+    fun setBiometricLock(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setBiometricLockEnabled(enabled)
         }
     }
 
@@ -54,17 +87,17 @@ class SettingsViewModel(
             val result = backupManager.restoreFromJson(json)
             if (result.isSuccess) {
                 repository.reconcileAlarmsAndInstances()
-                onComplete(true, "Restored ${result.getOrNull()} medicines successfully.")
+                onComplete(true, "Restored ${result.getOrNull()} medicines.")
             } else {
-                onComplete(false, result.exceptionOrNull()?.message ?: "Unknown error")
+                onComplete(false, result.exceptionOrNull()?.message ?: "Could not read backup file.")
             }
         }
     }
 
     fun clearAllData(onComplete: () -> Unit) {
         viewModelScope.launch {
-            backupManager.clearAllData()
-            repository.reconcileAlarmsAndInstances()
+            repository.clearAllLocalData()
+            preferencesRepository.setAppLock(enabled = false, pinHash = null, biometricEnabled = false)
             onComplete()
         }
     }

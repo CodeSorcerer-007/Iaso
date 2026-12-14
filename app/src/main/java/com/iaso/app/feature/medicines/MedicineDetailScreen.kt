@@ -1,34 +1,40 @@
 package com.iaso.app.feature.medicines
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,287 +45,347 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.iaso.app.R
+import com.iaso.app.core.datastore.UserPreferences
+import com.iaso.app.core.datastore.UserPreferencesRepository
+import com.iaso.app.core.designsystem.IasoThemeTokens
 import com.iaso.app.core.designsystem.StatusBadge
-import com.iaso.app.core.model.DoseInstance
-import com.iaso.app.core.model.Inventory
+import com.iaso.app.core.designsystem.SwissSectionHeader
+import com.iaso.app.core.designsystem.SwissSurfaceCard
+import com.iaso.app.core.model.DoseState
 import com.iaso.app.core.model.Medicine
 import com.iaso.app.core.model.MedicineStatus
-import com.iaso.app.core.model.ScheduleRule
 import com.iaso.app.core.repository.IasoRepository
+import com.iaso.app.core.util.Formatters
+import com.iaso.app.core.util.HapticHelper
 import kotlinx.coroutines.launch
-import java.time.format.DateTimeFormatter
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MedicineDetailScreen(
     medicineId: String,
     repository: IasoRepository,
-    onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    preferencesRepository: UserPreferencesRepository,
+    onEditClick: () -> Unit,
+    onOpenRefills: () -> Unit,
+    onNavigateBack: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val prefs by preferencesRepository.userPreferencesFlow.collectAsState(initial = UserPreferences())
+    val snackbarHostState = remember { SnackbarHostState() }
+
     var medicine by remember { mutableStateOf<Medicine?>(null) }
     val rules by repository.getRulesForMedicineFlow(medicineId).collectAsState(initial = emptyList())
     val inventory by repository.getInventoryFlow(medicineId).collectAsState(initial = null)
     val history by repository.getHistoryForMedicineFlow(medicineId).collectAsState(initial = emptyList())
-    val coroutineScope = rememberCoroutineScope()
+
+    var showMenu by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(medicineId) {
         medicine = repository.getMedicineById(medicineId)
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(medicine?.name ?: "Medicine Details", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        val currentMed = medicine
-        if (currentMed == null) {
-            BoxLoading(modifier = Modifier.padding(padding))
-        } else {
-            LazyColumn(
-                modifier = modifier
-                    .padding(padding)
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Header Card
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = currentMed.name,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = currentMed.status.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (currentMed.status == MedicineStatus.ACTIVE) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                                )
-                            }
-                            if (!currentMed.genericName.isNullOrBlank()) {
-                                Text(
-                                    text = "Generic: ${currentMed.genericName}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Strength: ${currentMed.strength ?: "Not specified"} • Dose: ${currentMed.defaultDoseAmount} ${currentMed.doseUnit}",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            if (!currentMed.instructions.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "Instructions: ${currentMed.instructions}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.tertiary
-                                )
-                            }
-                        }
-                    }
-                }
+    val med = medicine
+    val ext = IasoThemeTokens.extended
 
-                // Inventory & Refill Card
-                item {
-                    InventoryCard(
-                        inventory = inventory,
-                        onUpdateStock = { newStock ->
-                            coroutineScope.launch {
-                                repository.updateInventoryStock(currentMed.id, newStock)
-                            }
-                        }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    }
+                    Text(
+                        text = med?.name ?: "Medicine",
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.semantics { heading() }
                     )
                 }
 
-                // Schedule Rules Section
-                item {
-                    Text("Schedules & Routines", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    rules.forEach { rule ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(
-                                    text = rule.type.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
+                if (med != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onEditClick) {
+                            Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_edit))
+                        }
+                        Box {
+                            IconButton(onClick = { showMenu = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "More actions")
+                            }
+                            DropdownMenu(
+                                expanded = showMenu,
+                                onDismissRequest = { showMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(if (med.status == MedicineStatus.ACTIVE) "Pause Schedule" else "Resume Schedule") },
+                                    onClick = {
+                                        showMenu = false
+                                        scope.launch {
+                                            if (med.status == MedicineStatus.ACTIVE) {
+                                                repository.pauseMedicine(med.id)
+                                            } else {
+                                                repository.resumeMedicine(med.id)
+                                            }
+                                            medicine = repository.getMedicineById(med.id)
+                                        }
+                                    }
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = rule.toPlainLanguageDescription(),
-                                    style = MaterialTheme.typography.bodyMedium
+                                DropdownMenuItem(
+                                    text = { Text("Delete Medicine", color = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        showMenu = false
+                                        showDeleteDialog = true
+                                    }
                                 )
                             }
                         }
                     }
                 }
-
-                // Actions: Log PRN Dose / Pause / Resume
-                item {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                coroutineScope.launch {
-                                    repository.logAsNeededDose(
-                                        medicineId = currentMed.id,
-                                        amount = currentMed.defaultDoseAmount,
-                                        unit = currentMed.doseUnit,
-                                        note = "Logged manually as-needed"
-                                    )
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Log Dose Now")
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                coroutineScope.launch {
-                                    if (currentMed.status == MedicineStatus.ACTIVE) {
-                                        repository.pauseMedicine(currentMed.id)
-                                    } else {
-                                        repository.resumeMedicine(currentMed.id)
-                                    }
-                                    medicine = repository.getMedicineById(currentMed.id)
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                if (currentMed.status == MedicineStatus.ACTIVE) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = null
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (currentMed.status == MedicineStatus.ACTIVE) "Pause" else "Resume")
-                        }
-                    }
-                }
-
-                // Recent History
-                item {
-                    Text("Recent Dose History", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-
-                if (history.isEmpty()) {
-                    item {
-                        Text(
-                            text = "No doses recorded yet for this medicine.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    items(history.take(10), key = { it.id }) { dose ->
-                        HistoryMiniItem(dose)
-                    }
-                }
-
-                item { Spacer(modifier = Modifier.height(48.dp)) }
             }
-        }
-    }
-}
 
-@Composable
-fun InventoryCard(
-    inventory: Inventory?,
-    onUpdateStock: (Double) -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (inventory?.isLowStock == true) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        )
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text("Inventory & Refills", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(4.dp))
-            if (inventory != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Current Stock: ${inventory.currentStock} ${inventory.unit}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Low stock threshold: ${inventory.lowStockThreshold} ${inventory.unit}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (inventory.isLowStock) {
-                        Text("LOW STOCK", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onUpdateStock(inventory.currentStock + 10) }) {
-                        Text("+10 Refill")
-                    }
-                    OutlinedButton(onClick = { onUpdateStock(inventory.currentStock + 30) }) {
-                        Text("+30 Refill")
-                    }
+            if (med == null) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Loading...", style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
-                Text("No inventory tracked for this medicine.", style = MaterialTheme.typography.bodyMedium)
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        SwissSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = Formatters.formatDoseDescription(
+                                            med.defaultDoseAmount,
+                                            med.doseUnit,
+                                            med.strength
+                                        ),
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    val (bg, fg, lbl) = when (med.status) {
+                                        MedicineStatus.ACTIVE -> Triple(ext.takenBg, ext.takenFg, "Active")
+                                        MedicineStatus.PAUSED -> Triple(ext.snoozedBg, ext.snoozedFg, "Paused")
+                                        MedicineStatus.COMPLETED -> Triple(ext.takenBg, ext.takenFg, "Completed")
+                                        MedicineStatus.ARCHIVED -> Triple(ext.skippedBg, ext.skippedFg, "Archived")
+                                    }
+                                    StatusBadge(text = lbl, backgroundColor = bg, contentColor = fg)
+                                }
+
+                                if (!med.instructions.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = med.instructions,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            if (prefs.hapticsEnabled) HapticHelper.vibrateDoseTaken(context)
+                                            repository.logAsNeededDose(
+                                                medicineId = med.id,
+                                                amount = med.defaultDoseAmount,
+                                                unit = med.doseUnit,
+                                                note = "Logged manually"
+                                            )
+                                            snackbarHostState.showSnackbar("Logged ${Formatters.formatAmount(med.defaultDoseAmount)} ${med.doseUnit}")
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp),
+                                    shape = RoundedCornerShape(100.dp)
+                                ) {
+                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Log Dose Now")
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        SwissSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    SwissSectionHeader(title = "Schedule")
+                                    TextButton(onClick = onEditClick) {
+                                        Text("Edit")
+                                    }
+                                }
+                                if (rules.isEmpty()) {
+                                    Text(
+                                        text = "No reminder rules configured.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    rules.forEach { rule ->
+                                        Text(
+                                            text = rule.toPlainLanguageDescription(),
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        val inv = inventory
+                        SwissSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    SwissSectionHeader(title = "Supply & Refills")
+                                    OutlinedButton(
+                                        onClick = onOpenRefills,
+                                        shape = RoundedCornerShape(100.dp),
+                                        modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        border = BorderStroke(1.dp, ext.hairlineBorder)
+                                    ) {
+                                        Text("Manage Refills")
+                                    }
+                                }
+                                if (inv != null) {
+                                    Text(
+                                        text = "${Formatters.formatAmount(inv.currentStock)} ${inv.unit} remaining",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (inv.isLowStock) ext.warning else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Low supply alert at ${Formatters.formatAmount(inv.lowStockThreshold)} ${inv.unit}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Supply tracking not enabled for this medicine.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        SwissSectionHeader(title = "Recent Activity")
+                    }
+
+                    if (history.isEmpty()) {
+                        item {
+                            SwissSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "No past doses recorded yet.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        items(history.take(20), key = { it.id }) { dose ->
+                            val (bg, fg, lbl) = when (dose.state) {
+                                DoseState.TAKEN -> Triple(ext.takenBg, ext.takenFg, "Taken")
+                                DoseState.SKIPPED -> Triple(ext.skippedBg, ext.skippedFg, "Skipped")
+                                DoseState.MISSED -> Triple(ext.overdueBg, ext.overdueFg, "Missed")
+                                DoseState.SNOOZED -> Triple(ext.snoozedBg, ext.snoozedFg, "Snoozed")
+                                DoseState.DUE, DoseState.UPCOMING -> Triple(ext.dueBg, ext.dueFg, "Due")
+                                DoseState.CANCELLED -> Triple(ext.skippedBg, ext.skippedFg, "Cancelled")
+                            }
+                            SwissSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = Formatters.formatHistoryTimestamp(dose.scheduledDateTime, prefs.use24HourFormat),
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Text(
+                                            text = if (dose.isManualEntry) "${dose.doseText} · Manual" else dose.doseText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    StatusBadge(text = lbl, backgroundColor = bg, contentColor = fg)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
-    }
-}
 
-@Composable
-fun HistoryMiniItem(dose: DoseInstance) {
-    val formatter = DateTimeFormatter.ofPattern("MMM d, h:mm a")
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column {
-            Text(dose.scheduledDateTime.format(formatter), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Text(dose.doseText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        StatusBadge(state = dose.state)
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(16.dp)
+        )
     }
-}
 
-@Composable
-fun BoxLoading(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("Loading...")
+    if (showDeleteDialog && med != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("Delete Medicine?") },
+            text = { Text("Remove ${med.name}, its reminders, and dose history? Active system alarms for this medicine will be cancelled.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteDialog = false
+                        scope.launch {
+                            repository.deleteMedicine(med.id)
+                            onNavigateBack()
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 }

@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.iaso.app.R
 import com.iaso.app.core.receiver.NotificationActionReceiver
+import com.iaso.app.core.util.Formatters
 import com.iaso.app.ui.MainActivity
 
 class NotificationHelper(private val context: Context) {
@@ -19,6 +20,8 @@ class NotificationHelper(private val context: Context) {
         const val CHANNEL_REMINDERS_ID = "channel_iaso_reminders"
         const val CHANNEL_REFILLS_ID = "channel_iaso_refills"
         const val CHANNEL_DIAGNOSTICS_ID = "channel_iaso_diagnostics"
+        const val EXTRA_NAV_DESTINATION = "EXTRA_NAV_DESTINATION"
+        const val EXTRA_DOSE_INSTANCE_ID = "EXTRA_DOSE_INSTANCE_ID"
     }
 
     init {
@@ -29,7 +32,6 @@ class NotificationHelper(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-            // Reminders Channel (High Importance)
             val remindersChannel = NotificationChannel(
                 CHANNEL_REMINDERS_ID,
                 context.getString(R.string.notification_channel_reminders_name),
@@ -37,21 +39,21 @@ class NotificationHelper(private val context: Context) {
             ).apply {
                 description = context.getString(R.string.notification_channel_reminders_desc)
                 enableVibration(true)
+                vibrationPattern = longArrayOf(0L, 180L, 110L, 240L)
                 setShowBadge(true)
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
             }
 
-            // Refills Channel (Default Importance)
             val refillsChannel = NotificationChannel(
                 CHANNEL_REFILLS_ID,
                 context.getString(R.string.notification_channel_refills_name),
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = context.getString(R.string.notification_channel_refills_desc)
-                enableVibration(false)
+                enableVibration(true)
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
             }
 
-            // Diagnostics Channel (Default Importance)
             val diagnosticsChannel = NotificationChannel(
                 CHANNEL_DIAGNOSTICS_ID,
                 context.getString(R.string.notification_channel_diagnostics_name),
@@ -70,15 +72,16 @@ class NotificationHelper(private val context: Context) {
         doseInstanceId: String,
         medicineName: String,
         doseText: String,
-        lockScreenPrivacy: Boolean = true
+        lockScreenPrivacy: Boolean = true,
+        snoozeMinutes: Int = 15,
+        silent: Boolean = false
     ) {
         val notificationId = (doseInstanceId.hashCode() and 0x7FFFFFFF)
 
-        // Open App Intent
         val contentIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("EXTRA_NAV_DESTINATION", "today")
-            putExtra("EXTRA_DOSE_INSTANCE_ID", doseInstanceId)
+            putExtra(EXTRA_NAV_DESTINATION, "today")
+            putExtra(EXTRA_DOSE_INSTANCE_ID, doseInstanceId)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -87,7 +90,6 @@ class NotificationHelper(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Action: Taken
         val takenIntent = Intent(context, NotificationActionReceiver::class.java).apply {
             action = NotificationActionReceiver.ACTION_TAKEN
             putExtra(NotificationActionReceiver.EXTRA_DOSE_INSTANCE_ID, doseInstanceId)
@@ -100,7 +102,6 @@ class NotificationHelper(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Action: Snooze
         val snoozeIntent = Intent(context, NotificationActionReceiver::class.java).apply {
             action = NotificationActionReceiver.ACTION_SNOOZE
             putExtra(NotificationActionReceiver.EXTRA_DOSE_INSTANCE_ID, doseInstanceId)
@@ -113,7 +114,6 @@ class NotificationHelper(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Action: Skip
         val skipIntent = Intent(context, NotificationActionReceiver::class.java).apply {
             action = NotificationActionReceiver.ACTION_SKIP
             putExtra(NotificationActionReceiver.EXTRA_DOSE_INSTANCE_ID, doseInstanceId)
@@ -126,7 +126,6 @@ class NotificationHelper(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Build Public (Lockscreen) Notification
         val publicNotification = NotificationCompat.Builder(context, CHANNEL_REMINDERS_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(context.getString(R.string.notification_privacy_title))
@@ -135,18 +134,20 @@ class NotificationHelper(private val context: Context) {
             .setAutoCancel(true)
             .build()
 
-        // Build Main Notification
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Time for $medicineName")
+            .setContentTitle(context.getString(R.string.notification_dose_title, medicineName))
             .setContentText(doseText)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(contentPendingIntent)
-            .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
             .setAutoCancel(true)
             .setOngoing(false)
+            .setSilent(silent)
             .apply {
+                if (!silent) {
+                    setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+                }
                 if (lockScreenPrivacy) {
                     setPublicVersion(publicNotification)
                     setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -154,9 +155,21 @@ class NotificationHelper(private val context: Context) {
                     setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 }
             }
-            .addAction(android.R.drawable.ic_menu_agenda, "Taken", takenPendingIntent)
-            .addAction(android.R.drawable.ic_popup_reminder, "Snooze (15m)", snoozePendingIntent)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Skip", skipPendingIntent)
+            .addAction(
+                android.R.drawable.ic_menu_agenda,
+                context.getString(R.string.action_take),
+                takenPendingIntent
+            )
+            .addAction(
+                android.R.drawable.ic_popup_reminder,
+                context.getString(R.string.notification_action_snooze_fmt, snoozeMinutes),
+                snoozePendingIntent
+            )
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                context.getString(R.string.action_skip),
+                skipPendingIntent
+            )
             .build()
 
         try {
@@ -166,18 +179,82 @@ class NotificationHelper(private val context: Context) {
         }
     }
 
+    fun showLowStockRefillNotification(
+        medicineId: String,
+        medicineName: String,
+        remainingStock: Double,
+        unit: String,
+        lockScreenPrivacy: Boolean = true
+    ) {
+        val notificationId = ("refill_$medicineId".hashCode() and 0x7FFFFFFF)
+        val contentIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_NAV_DESTINATION, "refills")
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            contentIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val publicNotification = NotificationCompat.Builder(context, CHANNEL_REFILLS_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle(context.getString(R.string.notification_refill_privacy_title))
+            .setContentText(context.getString(R.string.notification_privacy_text))
+            .setContentIntent(contentPendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        val remainingStr = Formatters.formatAmount(remainingStock)
+        val notification = NotificationCompat.Builder(context, CHANNEL_REFILLS_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle(context.getString(R.string.notification_refill_title, medicineName))
+            .setContentText(context.getString(R.string.notification_refill_text, remainingStr, unit))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(contentPendingIntent)
+            .setAutoCancel(true)
+            .apply {
+                if (lockScreenPrivacy) {
+                    setPublicVersion(publicNotification)
+                    setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                } else {
+                    setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                }
+            }
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
     fun showTestNotification() {
+        val contentIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_NAV_DESTINATION, "diagnostics")
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            context,
+            99999,
+            contentIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val testNotification = NotificationCompat.Builder(context, CHANNEL_DIAGNOSTICS_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("Iaso Reminder Diagnostic Test")
-            .setContentText("Alarms and notification delivery are functioning correctly.")
+            .setContentTitle(context.getString(R.string.notification_test_title))
+            .setContentText(context.getString(R.string.notification_test_text))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(contentPendingIntent)
             .setAutoCancel(true)
             .build()
 
         try {
             NotificationManagerCompat.from(context).notify(99999, testNotification)
-        } catch (_: SecurityException) {}
+        } catch (_: SecurityException) {
+        }
     }
 
     fun cancelNotification(notificationId: Int) {

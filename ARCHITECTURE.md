@@ -2,28 +2,31 @@
 
 ## 1. Architectural Philosophy
 
-Iaso is built with strict adherence to **Unidirectional Data Flow (UDF)**, clean separation of concerns, and defensive data persistence.
+Iaso follows **Unidirectional Data Flow (UDF)**, strict offline-first persistence, and single-source-of-truth Room transactions.
 
 ```mermaid
 flowchart TD
-    UI["Jetpack Compose UI Screens (Today, Medicines, History, Refills, Settings)"]
-    VM["Jetpack ViewModels (StateFlow UI State)"]
-    Repo["IasoRepository (Single Source of Truth, Room Transactions)"]
-    DB[("Room SQLite Database (Persistent Entities)")]
-    Gen["DoseInstanceGenerator (Deterministic Rolling Horizon)"]
-    AlarmEngine["AlarmScheduler (AlarmManager RTC_WAKEUP)"]
-    NotifEngine["NotificationHelper (Privacy-Aware NotificationCompat)"]
-    Receivers["BroadcastReceivers (Alarm, Actions, Boot/Time Reconcile)"]
+    UI["Jetpack Compose Screens (Today, Medicines, Refills, History, Settings)"]
+    VM["ViewModels (StateFlow UI State + UserPreferences)"]
+    Repo["IasoRepository (Room Transactions + Low-Stock Callback)"]
+    DB[("Room SQLite Database")]
+    Gen["DoseInstanceGenerator (Deterministic 14-Day Horizon)"]
+    AlarmEngine["AndroidAlarmScheduler (3-Day / Max-50 Alarm Queue)"]
+    NotifEngine["NotificationHelper (Reminders, Refills, Diagnostics + Privacy)"]
+    Haptics["HapticHelper (Android Vibrator / VibrationEffect)"]
+    Receivers["BroadcastReceivers (Alarm, NotificationAction, BootAndReconcile)"]
 
-    UI -->|Events / Actions| VM
+    UI -->|Actions| VM
+    UI -->|Tactile confirm| Haptics
     VM -->|Observes Flow| Repo
     Repo -->|withTransaction| DB
-    Repo -->|Derives Instances| Gen
-    Repo -->|Registers Next Alarms| AlarmEngine
-    AlarmEngine -->|Triggers at scheduled time| Receivers
-    Receivers -->|Dispatches Notification| NotifEngine
-    NotifEngine -->|Action Taken / Snooze / Skip| Receivers
-    Receivers -->|Updates state & deducts stock| Repo
+    Repo -->|Generates instances| Gen
+    Repo -->|Queues or cancels PendingIntents| AlarmEngine
+    Repo -->|Low-stock cross| NotifEngine
+    AlarmEngine -->|RTC_WAKEUP| Receivers
+    Receivers -->|Posts notification| NotifEngine
+    NotifEngine -->|Take / Snooze / Skip| Receivers
+    Receivers -->|Updates state & stock| Repo
 ```
 
 ---
@@ -56,6 +59,7 @@ erDiagram
         string type
         string timesOfDay
         string daysOfWeek
+        string specificDates
         int intervalHours
         int intervalDays
         int cycleDaysOn
@@ -76,6 +80,8 @@ erDiagram
         string state
         timestamp actualActionTime
         datetime snoozeUntil
+        string actionNote
+        string actionSource
         boolean isManualEntry
     }
 
@@ -89,6 +95,7 @@ erDiagram
         string source
         string note
         string correctionReason
+        boolean isCorrection
     }
 
     INVENTORY {
@@ -98,35 +105,40 @@ erDiagram
         double consumptionPerDose
         double lowStockThreshold
         boolean refillReminderEnabled
+        date lastRefillDate
     }
 ```
 
 ---
 
-## 3. State Machine: Dose Lifecycle
-
-Every scheduled dose adheres to a well-defined state machine:
+## 3. State Machine & Adherence Integrity
 
 ```mermaid
 stateDiagram-v2
     [*] --> UPCOMING : Generated from ScheduleRule
     UPCOMING --> DUE : Scheduled alarm fires
-    DUE --> TAKEN : User records Taken (Deducts stock)
-    DUE --> SNOOZED : User records Snooze (Reschedules +15m)
-    DUE --> SKIPPED : User records Skip (No stock deduction)
+    UPCOMING --> TAKEN : Taken early (Deducts stock)
+    DUE --> TAKEN : Recorded Taken (Deducts stock)
+    DUE --> SNOOZED : Snoozed (+defaultSnoozeMinutes)
+    DUE --> SKIPPED : Recorded Skip (No stock deduction)
     DUE --> MISSED : 2hr elapsed without action (Auto-reconciled)
-    SNOOZED --> DUE : Snooze alarm triggers
-    UPCOMING --> CANCELLED : Schedule paused or medicine deleted
+    SNOOZED --> DUE : Snooze alarm fires
+    SNOOZED --> MISSED : 2hr past snoozeUntil (Auto-reconciled)
+    UPCOMING --> CANCELLED : Schedule paused, edited, or deleted
 
     TAKEN --> SKIPPED : User correction (Rolls back stock)
     SKIPPED --> TAKEN : User correction (Deducts stock)
     MISSED --> TAKEN : Historical manual correction (Deducts stock)
 ```
 
+- **History Visibility:** `DoseInstanceDao` history queries exclude future unresolved `UPCOMING` entries (`state != 'UPCOMING' OR scheduledDateTime <= now`), preventing future 14-day schedule rows from cluttering History.
+- **Honest Adherence Ratios:** `AdherenceStats` returns `0%` (`0f` progress) when `totalScheduled == 0`, and `HistoryScreen` displays `—` ("No recorded doses yet") when zero scheduled doses have reached a final state. Manual PRN doses are logged for clinical history without distorting scheduled adherence denominators.
+
 ---
 
-## 4. Idempotency and Transaction Guarantees
+## 4. Idempotency & Lifecycle Guarantees
 
-1. **Deterministic Identities:** Each scheduled dose instance has an ID derived as `${medicineId}_${scheduledEpochSeconds}`. This prevents duplicate instances from ever being inserted during repeated reconciliation passes.
-2. **Database Transactions:** Every multi-step operation (e.g. creating a medicine + schedules + initial stock + rolling window instances) runs within Room's `withTransaction` block. If any step fails, the database rolls back completely.
-3. **PendingIntent Determinism:** Request codes for alarms and notification action buttons are deterministically derived from `(instance.id.hashCode() and 0x7FFFFFFF)`. Broadcast delivery of the same intent multiple times cannot produce phantom duplicates.
+1. **Deterministic Instance & PendingIntent IDs:** Each scheduled dose ID is `${medicineId}_${scheduledEpochSeconds}` and its alarm/notification request code is `(instance.id.hashCode() and 0x7FFFFFFF)`.
+2. **Active Alarm Cancellation:** `IasoRepository` queries active instance IDs and calls `alarmScheduler.cancelAlarm(s)` before completing `recordDoseAction` (non-snooze), `pauseMedicine`, `updateMedicineWithScheduleAndInventory`, `deleteMedicine`, `reconcileAlarmsAndInstances` (expired items), and `clearAllLocalData`.
+3. **Configuration-Safe Lock State:** `MainActivity` tracks `wasBackgrounded` only when `!isChangingConfigurations`, so rotating the device, resizing display scale, or switching Dark Mode does not lock an authenticated user out mid-session.
+4. **R8 Shrinking:** Release builds enable `isMinifyEnabled = true` and `isShrinkResources = true` with `app/proguard-rules.pro` rules for `kotlinx.serialization`, Room entities/DAOs, and AndroidManifest components.

@@ -31,7 +31,14 @@ data class MedicineListUiState(
     val searchQuery: String = "",
     val selectedCategory: MedicineCategory? = null,
     val selectedStatus: MedicineStatus? = null,
+    val lowStockCount: Int = 0,
     val isLoading: Boolean = false
+)
+
+data class MedicineEditPayload(
+    val medicine: Medicine,
+    val rule: ScheduleRule?,
+    val inventory: Inventory?
 )
 
 class MedicineViewModel(
@@ -44,10 +51,25 @@ class MedicineViewModel(
 
     val uiState: StateFlow<MedicineListUiState> = combine(
         repository.allMedicinesFlow,
+        repository.allRulesFlow,
+        repository.allInventoryFlow,
         searchQueryFlow,
         selectedCategoryFlow,
         selectedStatusFlow
-    ) { allMeds, query, category, status ->
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val allMeds = values[0] as List<Medicine>
+        @Suppress("UNCHECKED_CAST")
+        val allRules = values[1] as List<ScheduleRule>
+        @Suppress("UNCHECKED_CAST")
+        val allInventories = values[2] as List<Inventory>
+        val query = values[3] as String
+        val category = values[4] as MedicineCategory?
+        val status = values[5] as MedicineStatus?
+
+        val rulesByMed = allRules.groupBy { it.medicineId }
+        val invByMed = allInventories.associateBy { it.medicineId }
+
         val filtered = allMeds.filter { med ->
             val matchesQuery = query.isBlank() ||
                 med.name.contains(query, ignoreCase = true) ||
@@ -60,16 +82,19 @@ class MedicineViewModel(
         val items = filtered.map { med ->
             MedicineItemUi(
                 medicine = med,
-                rules = emptyList(), // Can be loaded on demand or per item
-                inventory = null
+                rules = rulesByMed[med.id].orEmpty(),
+                inventory = invByMed[med.id]
             )
         }
+
+        val lowCount = allInventories.count { it.isLowStock && it.refillReminderEnabled }
 
         MedicineListUiState(
             medicines = items,
             searchQuery = query,
             selectedCategory = category,
             selectedStatus = status,
+            lowStockCount = lowCount,
             isLoading = false
         )
     }.stateIn(
@@ -108,6 +133,17 @@ class MedicineViewModel(
         }
     }
 
+    suspend fun loadMedicineForEdit(medicineId: String): MedicineEditPayload? {
+        val med = repository.getMedicineById(medicineId) ?: return null
+        val rules = repository.getRulesForMedicine(medicineId)
+        val inv = repository.getInventory(medicineId)
+        return MedicineEditPayload(
+            medicine = med,
+            rule = rules.firstOrNull(),
+            inventory = inv
+        )
+    }
+
     fun createMedicine(
         name: String,
         genericName: String?,
@@ -122,6 +158,7 @@ class MedicineViewModel(
         weekdays: Set<DayOfWeek>,
         intervalHours: Int?,
         intervalDays: Int?,
+        specificDates: List<LocalDate> = emptyList(),
         cycleOn: Int?,
         cycleOff: Int?,
         startDate: LocalDate,
@@ -132,6 +169,7 @@ class MedicineViewModel(
     ) {
         viewModelScope.launch {
             val medicineId = UUID.randomUUID().toString()
+            val cleanUnit = unit.trim().ifBlank { "dose" }
             val medicine = Medicine(
                 id = medicineId,
                 name = name.trim(),
@@ -140,7 +178,7 @@ class MedicineViewModel(
                 strength = strength?.trim()?.ifBlank { null },
                 dosageFormAndRoute = dosageForm?.trim()?.ifBlank { null },
                 defaultDoseAmount = amount,
-                doseUnit = unit.trim(),
+                doseUnit = cleanUnit,
                 instructions = instructions?.trim()?.ifBlank { null },
                 status = MedicineStatus.ACTIVE
             )
@@ -153,19 +191,20 @@ class MedicineViewModel(
                 daysOfWeek = weekdays,
                 intervalHours = intervalHours,
                 intervalDays = intervalDays,
+                specificDates = specificDates.sorted(),
                 cycleDaysOn = cycleOn,
                 cycleDaysOff = cycleOff,
                 startDate = startDate,
                 endDate = endDate,
                 dosageAmount = amount,
-                doseUnit = unit
+                doseUnit = cleanUnit
             )
 
             val inventory = if (initialStock > 0.0) {
                 Inventory(
                     medicineId = medicineId,
                     currentStock = initialStock,
-                    unit = unit,
+                    unit = cleanUnit,
                     consumptionPerDose = amount,
                     lowStockThreshold = lowStockThreshold,
                     refillReminderEnabled = true
@@ -176,6 +215,83 @@ class MedicineViewModel(
                 medicine = medicine,
                 rules = listOf(rule),
                 initialInventory = inventory
+            )
+
+            onSuccess()
+        }
+    }
+
+    fun updateMedicine(
+        existingMedicine: Medicine,
+        existingRuleId: String?,
+        existingInventory: Inventory?,
+        name: String,
+        genericName: String?,
+        category: MedicineCategory,
+        strength: String?,
+        dosageForm: String?,
+        amount: Double,
+        unit: String,
+        instructions: String?,
+        scheduleType: ScheduleType,
+        times: List<LocalTime>,
+        weekdays: Set<DayOfWeek>,
+        intervalHours: Int?,
+        intervalDays: Int?,
+        specificDates: List<LocalDate>,
+        cycleOn: Int?,
+        cycleOff: Int?,
+        startDate: LocalDate,
+        endDate: LocalDate?,
+        currentStock: Double,
+        lowStockThreshold: Double,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            val cleanUnit = unit.trim().ifBlank { "dose" }
+            val updatedMed = existingMedicine.copy(
+                name = name.trim(),
+                genericName = genericName?.trim()?.ifBlank { null },
+                category = category,
+                strength = strength?.trim()?.ifBlank { null },
+                dosageFormAndRoute = dosageForm?.trim()?.ifBlank { null },
+                defaultDoseAmount = amount,
+                doseUnit = cleanUnit,
+                instructions = instructions?.trim()?.ifBlank { null }
+            )
+
+            val updatedRule = ScheduleRule(
+                id = existingRuleId ?: UUID.randomUUID().toString(),
+                medicineId = existingMedicine.id,
+                type = scheduleType,
+                timesOfDay = times,
+                daysOfWeek = weekdays,
+                intervalHours = intervalHours,
+                intervalDays = intervalDays,
+                specificDates = specificDates.sorted(),
+                cycleDaysOn = cycleOn,
+                cycleDaysOff = cycleOff,
+                startDate = startDate,
+                endDate = endDate,
+                dosageAmount = amount,
+                doseUnit = cleanUnit,
+                isActive = existingMedicine.status == MedicineStatus.ACTIVE
+            )
+
+            val updatedInventory = if (currentStock > 0.0 || existingInventory != null) {
+                (existingInventory ?: Inventory(medicineId = existingMedicine.id, currentStock = currentStock)).copy(
+                    currentStock = currentStock.coerceAtLeast(0.0),
+                    unit = cleanUnit,
+                    consumptionPerDose = amount,
+                    lowStockThreshold = lowStockThreshold.coerceAtLeast(0.0),
+                    refillReminderEnabled = existingInventory?.refillReminderEnabled ?: true
+                )
+            } else null
+
+            repository.updateMedicineWithScheduleAndInventory(
+                medicine = updatedMed,
+                rules = listOf(updatedRule),
+                inventory = updatedInventory
             )
 
             onSuccess()

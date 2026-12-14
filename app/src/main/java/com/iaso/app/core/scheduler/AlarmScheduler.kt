@@ -15,6 +15,9 @@ interface AlarmScheduler {
     fun scheduleAlarm(instance: DoseInstance)
     fun scheduleAlarms(instances: List<DoseInstance>)
     fun cancelAlarm(instanceId: String)
+    fun cancelAlarms(instanceIds: List<String>) {
+        instanceIds.forEach { cancelAlarm(it) }
+    }
     fun canScheduleExactAlarms(): Boolean
     fun getDiagnosticStatus(): AlarmDiagnosticStatus
 }

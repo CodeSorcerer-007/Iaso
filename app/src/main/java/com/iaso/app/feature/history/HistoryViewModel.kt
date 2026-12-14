@@ -2,6 +2,7 @@ package com.iaso.app.feature.history
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.iaso.app.core.datastore.UserPreferencesRepository
 import com.iaso.app.core.model.ActionSource
 import com.iaso.app.core.model.DoseActionRecord
 import com.iaso.app.core.model.DoseInstance
@@ -21,16 +22,19 @@ data class HistoryUiState(
     val medicines: List<Medicine> = emptyList(),
     val selectedMedicineId: String? = null,
     val selectedStateFilter: DoseState? = null,
-    val adherencePercentage: Int = 100,
+    val adherencePercentage: Int? = null,
     val totalRecorded: Int = 0,
     val totalTaken: Int = 0,
     val totalSkipped: Int = 0,
     val totalMissed: Int = 0,
+    val use24HourFormat: Boolean = false,
+    val hapticsEnabled: Boolean = true,
     val isLoading: Boolean = false
 )
 
 class HistoryViewModel(
-    private val repository: IasoRepository
+    private val repository: IasoRepository,
+    private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
 
     private val selectedMedFilter = MutableStateFlow<String?>(null)
@@ -41,20 +45,33 @@ class HistoryViewModel(
         repository.getActionAuditFlow(),
         repository.allMedicinesFlow,
         selectedMedFilter,
-        selectedStatusFilter
-    ) { allDoses, audit, meds, medFilter, statusFilter ->
+        selectedStatusFilter,
+        preferencesRepository.userPreferencesFlow
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val allDoses = values[0] as List<DoseInstance>
+        @Suppress("UNCHECKED_CAST")
+        val audit = values[1] as List<DoseActionRecord>
+        @Suppress("UNCHECKED_CAST")
+        val meds = values[2] as List<Medicine>
+        val medFilter = values[3] as String?
+        val statusFilter = values[4] as DoseState?
+        val prefs = values[5] as com.iaso.app.core.datastore.UserPreferences
+
         val filtered = allDoses.filter { dose ->
             val matchMed = medFilter == null || dose.medicineId == medFilter
             val matchStatus = statusFilter == null || dose.state == statusFilter
             matchMed && matchStatus
         }
 
-        val completed = allDoses.filter { it.state in listOf(DoseState.TAKEN, DoseState.SKIPPED, DoseState.MISSED) }
+        val completed = allDoses.filter {
+            !it.isManualEntry && it.state in listOf(DoseState.TAKEN, DoseState.SKIPPED, DoseState.MISSED)
+        }
         val takenCount = completed.count { it.state == DoseState.TAKEN }
         val skippedCount = completed.count { it.state == DoseState.SKIPPED }
         val missedCount = completed.count { it.state == DoseState.MISSED }
 
-        val adherence = if (completed.isEmpty()) 100 else ((takenCount.toDouble() / completed.size) * 100).toInt()
+        val adherence = if (completed.isEmpty()) null else ((takenCount.toDouble() / completed.size) * 100).toInt()
 
         HistoryUiState(
             doses = filtered,
@@ -67,6 +84,8 @@ class HistoryViewModel(
             totalTaken = takenCount,
             totalSkipped = skippedCount,
             totalMissed = missedCount,
+            use24HourFormat = prefs.use24HourFormat,
+            hapticsEnabled = prefs.hapticsEnabled,
             isLoading = false
         )
     }.stateIn(
@@ -89,7 +108,7 @@ class HistoryViewModel(
                 doseInstanceId = doseId,
                 targetState = newState,
                 source = ActionSource.APP,
-                note = "User correction: $reason",
+                note = "Corrected: $reason",
                 correctionReason = reason
             )
         }

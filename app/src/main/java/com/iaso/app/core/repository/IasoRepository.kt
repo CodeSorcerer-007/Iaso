@@ -17,6 +17,7 @@ import com.iaso.app.core.model.MedicineStatus
 import com.iaso.app.core.model.ScheduleRule
 import com.iaso.app.core.scheduler.AlarmScheduler
 import com.iaso.app.core.scheduler.DoseInstanceGenerator
+import com.iaso.app.core.util.Formatters
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
@@ -28,7 +29,8 @@ import java.util.UUID
 class IasoRepository(
     private val database: IasoDatabase,
     private val alarmScheduler: AlarmScheduler,
-    private val instanceGenerator: DoseInstanceGenerator = DoseInstanceGenerator()
+    private val instanceGenerator: DoseInstanceGenerator = DoseInstanceGenerator(),
+    private val onLowStockAlert: ((Medicine, Inventory) -> Unit)? = null
 ) {
     private val medicineDao = database.medicineDao()
     private val scheduleRuleDao = database.scheduleRuleDao()
@@ -39,6 +41,9 @@ class IasoRepository(
     val allMedicinesFlow: Flow<List<Medicine>> = medicineDao.getAllFlow()
         .map { list -> list.map { it.toDomain() } }
 
+    val allRulesFlow: Flow<List<ScheduleRule>> = scheduleRuleDao.getAllFlow()
+        .map { list -> list.map { it.toDomain() } }
+
     val activeMedicinesFlow: Flow<List<Medicine>> = medicineDao.getByStatusFlow(MedicineStatus.ACTIVE)
         .map { list -> list.map { it.toDomain() } }
 
@@ -47,8 +52,14 @@ class IasoRepository(
 
     suspend fun getMedicineById(id: String): Medicine? = medicineDao.getById(id)?.toDomain()
 
+    suspend fun getRulesForMedicine(medicineId: String): List<ScheduleRule> =
+        scheduleRuleDao.getRulesForMedicine(medicineId).map { it.toDomain() }
+
     fun getRulesForMedicineFlow(medicineId: String): Flow<List<ScheduleRule>> =
         scheduleRuleDao.getRulesForMedicineFlow(medicineId).map { list -> list.map { it.toDomain() } }
+
+    suspend fun getInventory(medicineId: String): Inventory? =
+        inventoryDao.getByMedicineId(medicineId)?.toDomain()
 
     fun getInventoryFlow(medicineId: String): Flow<Inventory?> =
         inventoryDao.getByMedicineIdFlow(medicineId).map { it?.toDomain() }
@@ -70,10 +81,12 @@ class IasoRepository(
         doseInstanceDao.getInstancesBetweenFlow(start, end).map { list -> list.map { it.toDomain() } }
 
     fun getHistoryForMedicineFlow(medicineId: String): Flow<List<DoseInstance>> =
-        doseInstanceDao.getHistoryForMedicineFlow(medicineId).map { list -> list.map { it.toDomain() } }
+        doseInstanceDao.getHistoryForMedicineFlow(medicineId, LocalDateTime.now())
+            .map { list -> list.map { it.toDomain() } }
 
     val allHistoryFlow: Flow<List<DoseInstance>> =
-        doseInstanceDao.getAllHistoryFlow().map { list -> list.map { it.toDomain() } }
+        doseInstanceDao.getAllHistoryFlow(LocalDateTime.now())
+            .map { list -> list.map { it.toDomain() } }
 
     fun getActionAuditFlow(): Flow<List<DoseActionRecord>> =
         doseActionRecordDao.getAllRecordsFlow().map { list -> list.map { it.toDomain() } }
@@ -94,7 +107,6 @@ class IasoRepository(
                 inventoryDao.insertOrUpdate(InventoryEntity.fromDomain(initialInventory))
             }
 
-            // Generate rolling horizon instances (14 days)
             val now = LocalDateTime.now()
             val generatedInstances = mutableListOf<DoseInstance>()
             for (rule in rules) {
@@ -113,23 +125,74 @@ class IasoRepository(
             }
         }
 
-        // Schedule alarms for upcoming doses
+        rescheduleNextAlarms()
+    }
+
+    suspend fun updateMedicineWithScheduleAndInventory(
+        medicine: Medicine,
+        rules: List<ScheduleRule>,
+        inventory: Inventory?,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ) {
+        var idsToCancel: List<String> = emptyList()
+        val now = LocalDateTime.now()
+        database.withTransaction {
+            medicineDao.update(MedicineEntity.fromDomain(medicine.copy(updatedAt = Instant.now())))
+            scheduleRuleDao.deleteByMedicineId(medicine.id)
+            scheduleRuleDao.insertAll(rules.map { ScheduleRuleEntity.fromDomain(it) })
+
+            if (inventory != null) {
+                inventoryDao.insertOrUpdate(InventoryEntity.fromDomain(inventory))
+            } else {
+                inventoryDao.deleteByMedicineId(medicine.id)
+            }
+
+            idsToCancel = doseInstanceDao.getFutureActiveIdsForMedicine(medicine.id, now)
+            doseInstanceDao.deleteFutureUpcomingForMedicine(medicine.id, now)
+
+            if (medicine.status == MedicineStatus.ACTIVE) {
+                val regenerated = mutableListOf<DoseInstance>()
+                for (rule in rules) {
+                    regenerated.addAll(
+                        instanceGenerator.generateInstancesForRule(
+                            medicine = medicine,
+                            rule = rule,
+                            fromDateTime = now,
+                            toDateTime = now.plusDays(14),
+                            zoneId = zoneId
+                        )
+                    )
+                }
+                if (regenerated.isNotEmpty()) {
+                    doseInstanceDao.insertAll(regenerated.map { DoseInstanceEntity.fromDomain(it) })
+                }
+            }
+        }
+
+        if (idsToCancel.isNotEmpty()) {
+            alarmScheduler.cancelAlarms(idsToCancel)
+        }
         rescheduleNextAlarms()
     }
 
     suspend fun updateMedicine(medicine: Medicine) {
         database.withTransaction {
-            val existing = medicineDao.getById(medicine.id) ?: return@withTransaction
+            medicineDao.getById(medicine.id) ?: return@withTransaction
             medicineDao.update(MedicineEntity.fromDomain(medicine.copy(updatedAt = Instant.now())))
         }
     }
 
     suspend fun pauseMedicine(medicineId: String) {
+        var idsToCancel: List<String> = emptyList()
+        val now = LocalDateTime.now()
         database.withTransaction {
             val med = medicineDao.getById(medicineId) ?: return@withTransaction
             medicineDao.update(med.copy(status = MedicineStatus.PAUSED, updatedAt = Instant.now()))
-            // Cancel upcoming future doses
-            doseInstanceDao.deleteFutureUpcomingForMedicine(medicineId, LocalDateTime.now())
+            idsToCancel = doseInstanceDao.getFutureActiveIdsForMedicine(medicineId, now)
+            doseInstanceDao.deleteFutureUpcomingForMedicine(medicineId, now)
+        }
+        if (idsToCancel.isNotEmpty()) {
+            alarmScheduler.cancelAlarms(idsToCancel)
         }
         rescheduleNextAlarms()
     }
@@ -160,9 +223,13 @@ class IasoRepository(
     }
 
     suspend fun deleteMedicine(medicineId: String) {
+        var idsToCancel: List<String> = emptyList()
         database.withTransaction {
-            doseInstanceDao.deleteFutureUpcomingForMedicine(medicineId, LocalDateTime.now())
-            medicineDao.deleteById(medicineId) // Cascades to rules, instances, inventory
+            idsToCancel = doseInstanceDao.getActiveIdsForMedicine(medicineId)
+            medicineDao.deleteById(medicineId)
+        }
+        if (idsToCancel.isNotEmpty()) {
+            alarmScheduler.cancelAlarms(idsToCancel)
         }
         rescheduleNextAlarms()
     }
@@ -175,11 +242,12 @@ class IasoRepository(
         note: String? = null,
         correctionReason: String? = null
     ) {
+        var triggeredLowStock: Pair<Medicine, Inventory>? = null
+
         database.withTransaction {
             val instanceEntity = doseInstanceDao.getById(doseInstanceId) ?: return@withTransaction
             val previousState = instanceEntity.state
 
-            // Guard against invalid transition if already processed identically
             if (previousState == targetState && targetState != DoseState.SNOOZED) return@withTransaction
 
             val nowInstant = Instant.now()
@@ -188,7 +256,6 @@ class IasoRepository(
                 nowDateTime.plusMinutes(snoozeMinutes.toLong())
             } else null
 
-            // 1. Update Dose Instance
             val updatedInstance = instanceEntity.copy(
                 state = targetState,
                 actualActionTime = nowInstant,
@@ -199,7 +266,6 @@ class IasoRepository(
             )
             doseInstanceDao.update(updatedInstance)
 
-            // 2. Audit Trail Record
             val auditRecord = DoseActionRecordEntity(
                 id = UUID.randomUUID().toString(),
                 doseInstanceId = doseInstanceId,
@@ -214,22 +280,33 @@ class IasoRepository(
             )
             doseActionRecordDao.insert(auditRecord)
 
-            // 3. Inventory Management (Rule 227: deduct ONLY on TAKEN)
             val inventory = inventoryDao.getByMedicineId(instanceEntity.medicineId)
             if (inventory != null) {
                 if (targetState == DoseState.TAKEN && previousState != DoseState.TAKEN) {
                     val newStock = (inventory.currentStock - inventory.consumptionPerDose).coerceAtLeast(0.0)
-                    inventoryDao.update(inventory.copy(currentStock = newStock))
+                    val updatedInv = inventory.copy(currentStock = newStock)
+                    inventoryDao.update(updatedInv)
+                    if (updatedInv.refillReminderEnabled && newStock <= updatedInv.lowStockThreshold) {
+                        val med = medicineDao.getById(instanceEntity.medicineId)?.toDomain()
+                        if (med != null) {
+                            triggeredLowStock = med to updatedInv.toDomain()
+                        }
+                    }
                 } else if (previousState == DoseState.TAKEN && targetState != DoseState.TAKEN) {
-                    // Rollback inventory if correcting a previous mistaken TAKEN to Skipped/Missed
                     val newStock = inventory.currentStock + inventory.consumptionPerDose
                     inventoryDao.update(inventory.copy(currentStock = newStock))
                 }
             }
         }
 
-        // Reschedule alarms after state transition
+        if (targetState != DoseState.SNOOZED) {
+            alarmScheduler.cancelAlarm(doseInstanceId)
+        }
         rescheduleNextAlarms()
+
+        triggeredLowStock?.let { (med, inv) ->
+            onLowStockAlert?.invoke(med, inv)
+        }
     }
 
     suspend fun logAsNeededDose(
@@ -240,29 +317,32 @@ class IasoRepository(
         note: String? = null,
         zoneId: ZoneId = ZoneId.systemDefault()
     ) {
+        var triggeredLowStock: Pair<Medicine, Inventory>? = null
+
         database.withTransaction {
             val med = medicineDao.getById(medicineId) ?: return@withTransaction
             val instanceId = "prn_${medicineId}_${System.currentTimeMillis()}"
+            val doseDesc = Formatters.formatDoseDescription(amount, unit, med.strength)
+            val nowInstant = Instant.now()
             val instance = DoseInstanceEntity(
                 id = instanceId,
                 medicineId = medicineId,
                 scheduleRuleId = null,
                 medicineName = med.name,
-                doseText = "$amount $unit",
+                doseText = doseDesc,
                 scheduledDateTime = actionTime,
                 zoneId = zoneId.id,
                 state = DoseState.TAKEN,
-                actualActionTime = Instant.now(),
+                actualActionTime = nowInstant,
                 snoozeUntil = null,
                 actionNote = note,
                 actionSource = ActionSource.MANUAL_ENTRY,
                 isManualEntry = true,
-                createdAt = Instant.now(),
-                updatedAt = Instant.now()
+                createdAt = nowInstant,
+                updatedAt = nowInstant
             )
             doseInstanceDao.insert(instance)
 
-            // Audit
             doseActionRecordDao.insert(
                 DoseActionRecordEntity(
                     id = UUID.randomUUID().toString(),
@@ -270,7 +350,7 @@ class IasoRepository(
                     medicineId = medicineId,
                     previousState = null,
                     newState = DoseState.TAKEN,
-                    actionTime = Instant.now(),
+                    actionTime = nowInstant,
                     source = ActionSource.MANUAL_ENTRY,
                     note = note,
                     correctionReason = null,
@@ -278,12 +358,19 @@ class IasoRepository(
                 )
             )
 
-            // Deduct inventory
             val inventory = inventoryDao.getByMedicineId(medicineId)
             if (inventory != null) {
                 val newStock = (inventory.currentStock - amount).coerceAtLeast(0.0)
-                inventoryDao.update(inventory.copy(currentStock = newStock))
+                val updatedInv = inventory.copy(currentStock = newStock)
+                inventoryDao.update(updatedInv)
+                if (updatedInv.refillReminderEnabled && newStock <= updatedInv.lowStockThreshold) {
+                    triggeredLowStock = med.toDomain() to updatedInv.toDomain()
+                }
             }
+        }
+
+        triggeredLowStock?.let { (med, inv) ->
+            onLowStockAlert?.invoke(med, inv)
         }
     }
 
@@ -291,18 +378,25 @@ class IasoRepository(
         database.withTransaction {
             val inv = inventoryDao.getByMedicineId(medicineId)
             if (inv != null) {
-                inventoryDao.update(inv.copy(currentStock = newStock, lastRefillDate = lastRefillDate))
+                inventoryDao.update(inv.copy(currentStock = newStock.coerceAtLeast(0.0), lastRefillDate = lastRefillDate))
             }
         }
     }
 
     suspend fun reconcileAlarmsAndInstances(now: LocalDateTime = LocalDateTime.now(), zoneId: ZoneId = ZoneId.systemDefault()) {
+        var expiredIds: List<String> = emptyList()
         database.withTransaction {
-            // Mark overdue unrecorded doses older than 2 hours as MISSED
             val overdueCutoff = now.minusHours(2)
             val overdue = doseInstanceDao.getOverdueUnresolved(overdueCutoff)
+            expiredIds = overdue.map { it.id }
             for (dose in overdue) {
-                doseInstanceDao.update(dose.copy(state = DoseState.MISSED, updatedAt = Instant.now()))
+                doseInstanceDao.update(
+                    dose.copy(
+                        state = DoseState.MISSED,
+                        snoozeUntil = null,
+                        updatedAt = Instant.now()
+                    )
+                )
                 doseActionRecordDao.insert(
                     DoseActionRecordEntity(
                         id = UUID.randomUUID().toString(),
@@ -312,14 +406,13 @@ class IasoRepository(
                         newState = DoseState.MISSED,
                         actionTime = Instant.now(),
                         source = ActionSource.AUTO_RECONCILE,
-                        note = "Auto-reconciled as missed after overdue threshold",
+                        note = "Auto-marked missed after overdue window",
                         correctionReason = null,
                         isCorrection = false
                     )
                 )
             }
 
-            // Replenish rolling window: ensure 14 days of instances ahead
             val activeMedicines = medicineDao.getAllSnapshot().filter { it.status == MedicineStatus.ACTIVE }
             for (med in activeMedicines) {
                 val rules = scheduleRuleDao.getRulesForMedicine(med.id).map { it.toDomain() }
@@ -337,13 +430,27 @@ class IasoRepository(
                 }
             }
         }
+
+        if (expiredIds.isNotEmpty()) {
+            alarmScheduler.cancelAlarms(expiredIds)
+        }
         rescheduleNextAlarms()
     }
 
-    private suspend fun rescheduleNextAlarms() {
+    suspend fun clearAllLocalData() {
+        val activeIds = doseInstanceDao.getAllActiveIds()
+        database.withTransaction {
+            database.clearAllTables()
+        }
+        if (activeIds.isNotEmpty()) {
+            alarmScheduler.cancelAlarms(activeIds)
+        }
+        rescheduleNextAlarms()
+    }
+
+    suspend fun rescheduleNextAlarms() {
         val now = LocalDateTime.now()
-        // Get next upcoming doses within the next 24 hours
-        val upcoming = doseInstanceDao.getDueOrUpcomingBefore(now.plusHours(24))
+        val upcoming = doseInstanceDao.getDueOrUpcomingBefore(now.plusDays(3)).take(50)
         alarmScheduler.scheduleAlarms(upcoming.map { it.toDomain() })
     }
 }

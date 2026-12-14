@@ -10,6 +10,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalTime
 
 class AlarmReceiver : BroadcastReceiver() {
 
@@ -34,23 +36,40 @@ class AlarmReceiver : BroadcastReceiver() {
                 val app = context.applicationContext as IasoApplication
                 val instance = app.database.doseInstanceDao().getById(doseInstanceId)
 
-                // Only alert if instance is still UPCOMING, DUE, or SNOOZED
                 if (instance != null && (instance.state == DoseState.UPCOMING || instance.state == DoseState.DUE || instance.state == DoseState.SNOOZED)) {
-                    // Update state to DUE
-                    app.database.doseInstanceDao().update(instance.copy(state = DoseState.DUE))
+                    app.database.doseInstanceDao().update(
+                        instance.copy(
+                            state = DoseState.DUE,
+                            snoozeUntil = null,
+                            updatedAt = Instant.now()
+                        )
+                    )
 
                     val prefs = app.preferencesRepository.userPreferencesFlow.first()
-                    val notificationHelper = NotificationHelper(context)
-                    notificationHelper.showDoseReminder(
+                    val isQuietNow = if (prefs.quietHoursEnabled) {
+                        isWithinQuietHours(LocalTime.now(), prefs.quietHoursStart, prefs.quietHoursEnd)
+                    } else false
+
+                    NotificationHelper(context).showDoseReminder(
                         doseInstanceId = doseInstanceId,
                         medicineName = medicineName,
                         doseText = doseText,
-                        lockScreenPrivacy = prefs.lockScreenPrivacyEnabled
+                        lockScreenPrivacy = prefs.lockScreenPrivacyEnabled,
+                        snoozeMinutes = prefs.defaultSnoozeMinutes,
+                        silent = isQuietNow
                     )
                 }
             } finally {
                 pendingResult.finish()
             }
+        }
+    }
+
+    private fun isWithinQuietHours(now: LocalTime, start: LocalTime, end: LocalTime): Boolean {
+        return if (start <= end) {
+            !now.isBefore(start) && now.isBefore(end)
+        } else {
+            !now.isBefore(start) || now.isBefore(end)
         }
     }
 }

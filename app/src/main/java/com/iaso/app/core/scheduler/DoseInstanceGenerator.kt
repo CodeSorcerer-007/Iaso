@@ -5,7 +5,7 @@ import com.iaso.app.core.model.DoseState
 import com.iaso.app.core.model.Medicine
 import com.iaso.app.core.model.ScheduleRule
 import com.iaso.app.core.model.ScheduleType
-import java.time.LocalDate
+import com.iaso.app.core.util.Formatters
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -38,7 +38,6 @@ class DoseInstanceGenerator {
 
         var currentDate = startInclusive
         while (!currentDate.isAfter(endInclusive)) {
-            // Check pause
             if (rule.pausedUntil != null && !currentDate.isAfter(rule.pausedUntil)) {
                 currentDate = currentDate.plusDays(1)
                 continue
@@ -66,7 +65,7 @@ class DoseInstanceGenerator {
                 }
 
                 ScheduleType.EVERY_N_DAYS -> {
-                    val interval = rule.intervalDays ?: 1
+                    val interval = (rule.intervalDays ?: 1).coerceAtLeast(1)
                     val daysBetween = ChronoUnit.DAYS.between(rule.startDate, currentDate)
                     if (daysBetween >= 0 && daysBetween % interval == 0L) {
                         for (time in rule.timesOfDay) {
@@ -123,7 +122,7 @@ class DoseInstanceGenerator {
                 }
 
                 ScheduleType.AS_NEEDED -> {
-                    // Handled manually by user
+                    // Logged manually by user
                 }
             }
             currentDate = currentDate.plusDays(1)
@@ -140,8 +139,11 @@ class DoseInstanceGenerator {
     ): DoseInstance {
         val epochSeconds = dateTime.atZone(zoneId).toEpochSecond()
         val stableId = "${medicine.id}_$epochSeconds"
-        val doseDescription = "${rule.dosageAmount} ${rule.doseUnit}" +
-            (if (!medicine.strength.isNullOrBlank()) " (${medicine.strength})" else "")
+        val doseDescription = Formatters.formatDoseDescription(
+            amount = rule.dosageAmount,
+            unit = rule.doseUnit,
+            strength = medicine.strength
+        )
 
         return DoseInstance(
             id = stableId,

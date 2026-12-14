@@ -1,37 +1,32 @@
 # Privacy & Data Safety Specification — Iaso
 
-## 1. Privacy Standards
+## 1. Offline & Zero-Tracking Guarantees
 
-Health and medication routines are sensitive personal information. Iaso is architected from the ground up to protect user privacy:
-
-- **100% Local On-Device Storage:** All medication names, schedules, dose timestamps, notes, and refill records are stored exclusively in the local SQLite/Room database in private app storage (`/data/data/com.iaso.app/databases/`).
-- **No Cloud Account Required:** Users do not need to register, create accounts, or provide email addresses.
-- **Zero Third-Party Trackers & Ads:** No Firebase Analytics, no Facebook SDK, no advertising identifiers, no data brokers.
-- **No Network Transmission:** Reminders and alarms are triggered entirely by local Android OS alarms. No internet connection is ever required to receive or log doses.
-- **Zero Sensitive Data in System Telemetry:** Medication names, doses, and personal health notes are strictly excluded from Logcat and crash logs.
+- **100% Local On-Device Storage:** Medicines, schedules, dose timestamps, notes, and stock records stay inside the app's private Room SQLite database (`iaso_health.db`) and DataStore preferences (`iaso_user_preferences`).
+- **No Network Permissions or Telemetry:** `AndroidManifest.xml` declares zero `INTERNET` permission. There are no cloud accounts, analytics SDKs, ad IDs, or crash uploaders.
+- **OS Cloud/ADB Backup Disabled:** `android:allowBackup="false"` prevents unencrypted Google Drive or ADB extraction of your health database.
+- **Zero Sensitive Data in Logcat:** Medication names, dose strengths, and user PINs are never logged by application code (verified via live ADB Logcat audits).
 
 ---
 
 ## 2. Lock Screen Privacy Shield
 
-Android notifications by default display the title and text on the lock screen. In a public setting (e.g. office, transit), this can expose sensitive treatments.
-
-Iaso provides a built-in **Lock Screen Privacy Shield** (enabled by default):
-- Main notification (unlocked): `"Time for Amoxicillin" • "1 capsule (500mg)"`
-- Public version (`setPublicVersion` for lock screen): `"Medicine Reminder" • "You have a scheduled dose due now."`
-
-This shields sensitive medical details from onlookers while still giving the user actionable notification alerts.
+With **Hide Details on Lock Screen** enabled (default: `true`):
+- **Unlocked device notification:** `"Time for Metformin"` · `"1 tablet · 500 mg"` (or low-supply alert details).
+- **Locked screen (`setPublicVersion`, `VISIBILITY_PRIVATE`):** `"Medicine Reminder"` · `"Open Iaso to view details."` (and `"Medicine Supply Alert"` for refills).
 
 ---
 
-## 3. Optional App Lock Protection
+## 3. App PIN Lock & Biometric Unlock
 
-Users can enable App Lock in Settings. When enabled, viewing the application requires PIN authentication, preventing casual access when lending the device.
+- **Hashed Credentials Only:** Enabling **App PIN Lock** lets the user set a custom 4-digit PIN hashed via `AppLockCrypto` using a 16-byte random salt and `PBKDF2WithHmacSHA256` (10,000 iterations), verified in constant time. Plaintext PINs are never persisted.
+- **Lifecycle Enforcement:** `MainActivity` locks immediately on cold launch and whenever returning from background (`ON_STOP` / `ON_START`), while remaining unlocked across device rotation, font scaling, or Dark Mode switches (`!isChangingConfigurations`).
+- **Biometrics (API 28+):** Users with PIN lock enabled can optionally pair native Android `BiometricPrompt` authentication.
 
 ---
 
-## 4. Local Backup, Portable Export & Complete Data Erasure
+## 4. Storage Encryption Boundary, Export & Full Erasure
 
-- **Export:** Users can generate a clean JSON export of their entire database (medicines, schedules, dose instances, audit history, and inventory).
-- **Import / Restore:** Validates schema version (`version: 1`), rejects malformed JSON, and executes restoration within a Room database transaction.
-- **Complete Erasure ("Erase All Local Data"):** A one-click data wipe that clears all tables and cancels active alarms.
+- **Honest Storage Note:** The local Room database relies on Android's OS full-disk/file-based encryption rather than separate SQLCipher database encryption.
+- **JSON Export & Restore:** Exports complete schema `v1` JSON snapshots (including medicines, specific-date/cycle rules, dose instances, audit records, and refill stock) to a user-selected file via Android Storage Access Framework (`CreateDocument` / `OpenDocument`) or clipboard. Exported JSON files are unencrypted plaintext and should be stored safely.
+- **Erase All Local Data:** Atomically clears all Room tables, clears App Lock credentials, and cancels every registered `AlarmManager` `PendingIntent`.

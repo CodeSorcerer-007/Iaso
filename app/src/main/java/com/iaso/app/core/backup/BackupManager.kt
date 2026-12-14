@@ -46,6 +46,9 @@ data class BackupMedicine(
     val instructions: String? = null,
     val status: String,
     val colorHex: String? = null,
+    val prescribingClinician: String? = null,
+    val pharmacy: String? = null,
+    val prescriptionDate: String? = null,
     val notes: String? = null
 )
 
@@ -58,10 +61,15 @@ data class BackupScheduleRule(
     val daysOfWeek: List<String>,
     val intervalHours: Int? = null,
     val intervalDays: Int? = null,
+    val specificDates: List<String> = emptyList(),
+    val cycleDaysOn: Int? = null,
+    val cycleDaysOff: Int? = null,
     val startDate: String,
     val endDate: String? = null,
     val dosageAmount: Double,
-    val doseUnit: String
+    val doseUnit: String,
+    val pausedUntil: String? = null,
+    val isActive: Boolean = true
 )
 
 @Serializable
@@ -74,6 +82,10 @@ data class BackupDoseInstance(
     val scheduledDateTime: String,
     val zoneId: String,
     val state: String,
+    val actualActionTimeEpochMillis: Long? = null,
+    val snoozeUntil: String? = null,
+    val actionNote: String? = null,
+    val actionSource: String? = null,
     val isManualEntry: Boolean
 )
 
@@ -87,7 +99,8 @@ data class BackupActionRecord(
     val actionTimeEpochMillis: Long,
     val source: String,
     val note: String? = null,
-    val correctionReason: String? = null
+    val correctionReason: String? = null,
+    val isCorrection: Boolean = false
 )
 
 @Serializable
@@ -96,7 +109,9 @@ data class BackupInventory(
     val currentStock: Double,
     val unit: String,
     val consumptionPerDose: Double,
-    val lowStockThreshold: Double
+    val lowStockThreshold: Double,
+    val refillReminderEnabled: Boolean = true,
+    val lastRefillDate: String? = null
 )
 
 class BackupManager(private val database: IasoDatabase) {
@@ -119,6 +134,9 @@ class BackupManager(private val database: IasoDatabase) {
                 instructions = it.instructions,
                 status = it.status.name,
                 colorHex = it.colorHex,
+                prescribingClinician = it.prescribingClinician,
+                pharmacy = it.pharmacy,
+                prescriptionDate = it.prescriptionDate?.toString(),
                 notes = it.notes
             )
         }
@@ -132,10 +150,15 @@ class BackupManager(private val database: IasoDatabase) {
                 daysOfWeek = it.daysOfWeek.map { d -> d.name },
                 intervalHours = it.intervalHours,
                 intervalDays = it.intervalDays,
+                specificDates = it.specificDates.map { d -> d.toString() },
+                cycleDaysOn = it.cycleDaysOn,
+                cycleDaysOff = it.cycleDaysOff,
                 startDate = it.startDate.toString(),
                 endDate = it.endDate?.toString(),
                 dosageAmount = it.dosageAmount,
-                doseUnit = it.doseUnit
+                doseUnit = it.doseUnit,
+                pausedUntil = it.pausedUntil?.toString(),
+                isActive = it.isActive
             )
         }
 
@@ -149,6 +172,10 @@ class BackupManager(private val database: IasoDatabase) {
                 scheduledDateTime = it.scheduledDateTime.toString(),
                 zoneId = it.zoneId,
                 state = it.state.name,
+                actualActionTimeEpochMillis = it.actualActionTime?.toEpochMilli(),
+                snoozeUntil = it.snoozeUntil?.toString(),
+                actionNote = it.actionNote,
+                actionSource = it.actionSource?.name,
                 isManualEntry = it.isManualEntry
             )
         }
@@ -163,7 +190,8 @@ class BackupManager(private val database: IasoDatabase) {
                 actionTimeEpochMillis = it.actionTime.toEpochMilli(),
                 source = it.source.name,
                 note = it.note,
-                correctionReason = it.correctionReason
+                correctionReason = it.correctionReason,
+                isCorrection = it.isCorrection
             )
         }
 
@@ -173,7 +201,9 @@ class BackupManager(private val database: IasoDatabase) {
                 currentStock = it.currentStock,
                 unit = it.unit,
                 consumptionPerDose = it.consumptionPerDose,
-                lowStockThreshold = it.lowStockThreshold
+                lowStockThreshold = it.lowStockThreshold,
+                refillReminderEnabled = it.refillReminderEnabled,
+                lastRefillDate = it.lastRefillDate?.toString()
             )
         }
 
@@ -209,9 +239,9 @@ class BackupManager(private val database: IasoDatabase) {
                         instructions = m.instructions,
                         status = runCatching { MedicineStatus.valueOf(m.status) }.getOrDefault(MedicineStatus.ACTIVE),
                         colorHex = m.colorHex,
-                        prescribingClinician = null,
-                        pharmacy = null,
-                        prescriptionDate = null,
+                        prescribingClinician = m.prescribingClinician,
+                        pharmacy = m.pharmacy,
+                        prescriptionDate = m.prescriptionDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
                         notes = m.notes,
                         createdAt = Instant.now(),
                         updatedAt = Instant.now()
@@ -228,15 +258,15 @@ class BackupManager(private val database: IasoDatabase) {
                         daysOfWeek = r.daysOfWeek.mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() }.toSet(),
                         intervalHours = r.intervalHours,
                         intervalDays = r.intervalDays,
-                        specificDates = emptyList(),
-                        cycleDaysOn = null,
-                        cycleDaysOff = null,
+                        specificDates = r.specificDates.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() },
+                        cycleDaysOn = r.cycleDaysOn,
+                        cycleDaysOff = r.cycleDaysOff,
                         startDate = runCatching { LocalDate.parse(r.startDate) }.getOrDefault(LocalDate.now()),
                         endDate = r.endDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
                         dosageAmount = r.dosageAmount,
                         doseUnit = r.doseUnit,
-                        pausedUntil = null,
-                        isActive = true,
+                        pausedUntil = r.pausedUntil?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                        isActive = r.isActive,
                         createdAt = Instant.now()
                     )
                     database.scheduleRuleDao().insert(ruleEntity)
@@ -252,15 +282,31 @@ class BackupManager(private val database: IasoDatabase) {
                         scheduledDateTime = runCatching { LocalDateTime.parse(d.scheduledDateTime) }.getOrDefault(LocalDateTime.now()),
                         zoneId = d.zoneId,
                         state = runCatching { DoseState.valueOf(d.state) }.getOrDefault(DoseState.UPCOMING),
-                        actualActionTime = null,
-                        snoozeUntil = null,
-                        actionNote = null,
-                        actionSource = null,
+                        actualActionTime = d.actualActionTimeEpochMillis?.let { Instant.ofEpochMilli(it) },
+                        snoozeUntil = d.snoozeUntil?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() },
+                        actionNote = d.actionNote,
+                        actionSource = d.actionSource?.let { runCatching { ActionSource.valueOf(it) }.getOrNull() },
                         isManualEntry = d.isManualEntry,
                         createdAt = Instant.now(),
                         updatedAt = Instant.now()
                     )
                     database.doseInstanceDao().insert(instEntity)
+                }
+
+                for (a in payload.actionRecords) {
+                    val recordEntity = DoseActionRecordEntity(
+                        id = a.id,
+                        doseInstanceId = a.doseInstanceId,
+                        medicineId = a.medicineId,
+                        previousState = a.previousState?.let { runCatching { DoseState.valueOf(it) }.getOrNull() },
+                        newState = runCatching { DoseState.valueOf(a.newState) }.getOrDefault(DoseState.UPCOMING),
+                        actionTime = Instant.ofEpochMilli(a.actionTimeEpochMillis),
+                        source = runCatching { ActionSource.valueOf(a.source) }.getOrDefault(ActionSource.MANUAL_ENTRY),
+                        note = a.note,
+                        correctionReason = a.correctionReason,
+                        isCorrection = a.isCorrection || a.correctionReason != null
+                    )
+                    database.doseActionRecordDao().insert(recordEntity)
                 }
 
                 for (inv in payload.inventory) {
@@ -270,8 +316,8 @@ class BackupManager(private val database: IasoDatabase) {
                         unit = inv.unit,
                         consumptionPerDose = inv.consumptionPerDose,
                         lowStockThreshold = inv.lowStockThreshold,
-                        refillReminderEnabled = true,
-                        lastRefillDate = null
+                        refillReminderEnabled = inv.refillReminderEnabled,
+                        lastRefillDate = inv.lastRefillDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                     )
                     database.inventoryDao().insertOrUpdate(invEntity)
                 }
