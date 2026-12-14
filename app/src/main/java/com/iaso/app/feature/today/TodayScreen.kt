@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.iaso.app.R
+import com.iaso.app.core.designsystem.IasoBrandMark
 import com.iaso.app.core.designsystem.IasoThemeTokens
 import com.iaso.app.core.designsystem.StatusBadge
 import com.iaso.app.core.designsystem.SwissSectionHeader
@@ -315,19 +316,29 @@ private fun SwissTodayHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isToday) stringResource(R.string.nav_today) else Formatters.formatFullDate(selectedDate),
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.semantics { heading() }
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IasoBrandMark(
+                    size = 34.dp,
+                    tileStyle = true,
+                    modifier = Modifier.padding(end = 12.dp)
                 )
-                if (isToday) {
+                Column {
                     Text(
-                        text = Formatters.formatFullDate(selectedDate),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = if (isToday) stringResource(R.string.nav_today) else Formatters.formatFullDate(selectedDate),
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.semantics { heading() }
                     )
+                    if (isToday) {
+                        Text(
+                            text = Formatters.formatFullDate(selectedDate),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 

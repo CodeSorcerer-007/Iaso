@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.iaso.app.R
+import com.iaso.app.core.designsystem.IasoBrandLockup
 import com.iaso.app.core.designsystem.SwissSurfaceCard
 
 @Composable
@@ -80,6 +81,16 @@ fun HelpScreen(
                     title = "Clinical care disclaimer",
                     body = "Iaso helps you organize and record daily medicines, not diagnose or prescribe. Always confirm dose changes with your doctor or pharmacist. In an emergency, contact your local emergency number (such as 112 or 911)."
                 )
+            }
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    IasoBrandLockup(markSize = 28.dp, tileStyle = true)
+                }
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }

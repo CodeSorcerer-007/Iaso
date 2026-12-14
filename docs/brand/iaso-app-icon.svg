@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 320 320">
+  <title>IASO — Android app icon</title>
+  <rect width="320" height="320" fill="#24483C"/>
+  <circle cx="160" cy="160" r="108" fill="none" stroke="#F6F4EE"
+          stroke-width="22" stroke-linecap="round" stroke-dasharray="520 159"/>
+  <path d="M 160 119 L 160 211" fill="none" stroke="#F6F4EE"
+        stroke-width="23" stroke-linecap="round"/>
+  <circle cx="160" cy="84" r="12" fill="#D49B70"/>
+</svg>

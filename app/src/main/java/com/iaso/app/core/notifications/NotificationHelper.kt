@@ -127,7 +127,8 @@ class NotificationHelper(private val context: Context) {
         )
 
         val publicNotification = NotificationCompat.Builder(context, CHANNEL_REMINDERS_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_iaso_notification)
+            .setColor(0xFF24483C.toInt())
             .setContentTitle(context.getString(R.string.notification_privacy_title))
             .setContentText(context.getString(R.string.notification_privacy_text))
             .setContentIntent(contentPendingIntent)
@@ -135,7 +136,8 @@ class NotificationHelper(private val context: Context) {
             .build()
 
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_iaso_notification)
+            .setColor(0xFF24483C.toInt())
             .setContentTitle(context.getString(R.string.notification_dose_title, medicineName))
             .setContentText(doseText)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -199,7 +201,8 @@ class NotificationHelper(private val context: Context) {
         )
 
         val publicNotification = NotificationCompat.Builder(context, CHANNEL_REFILLS_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(R.drawable.ic_iaso_notification)
+            .setColor(0xFF24483C.toInt())
             .setContentTitle(context.getString(R.string.notification_refill_privacy_title))
             .setContentText(context.getString(R.string.notification_privacy_text))
             .setContentIntent(contentPendingIntent)
@@ -208,7 +211,8 @@ class NotificationHelper(private val context: Context) {
 
         val remainingStr = Formatters.formatAmount(remainingStock)
         val notification = NotificationCompat.Builder(context, CHANNEL_REFILLS_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(R.drawable.ic_iaso_notification)
+            .setColor(0xFF24483C.toInt())
             .setContentTitle(context.getString(R.string.notification_refill_title, medicineName))
             .setContentText(context.getString(R.string.notification_refill_text, remainingStr, unit))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -243,7 +247,8 @@ class NotificationHelper(private val context: Context) {
         )
 
         val testNotification = NotificationCompat.Builder(context, CHANNEL_DIAGNOSTICS_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_iaso_notification)
+            .setColor(0xFF24483C.toInt())
             .setContentTitle(context.getString(R.string.notification_test_title))
             .setContentText(context.getString(R.string.notification_test_text))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

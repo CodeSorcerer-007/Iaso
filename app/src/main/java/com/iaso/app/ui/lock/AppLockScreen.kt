@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -36,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.iaso.app.R
+import com.iaso.app.core.designsystem.IasoBrandMark
 import com.iaso.app.core.designsystem.SwissPinPad
 import com.iaso.app.core.security.AppLockCrypto
 import com.iaso.app.core.util.HapticHelper
@@ -159,20 +159,10 @@ private fun LockHeader(
     biometricAvailable: Boolean,
     onRequestBiometric: () -> Unit
 ) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.size(56.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.Default.Lock,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-    }
+    IasoBrandMark(
+        size = 56.dp,
+        tileStyle = true
+    )
 
     Spacer(modifier = Modifier.height(16.dp))
     Text(

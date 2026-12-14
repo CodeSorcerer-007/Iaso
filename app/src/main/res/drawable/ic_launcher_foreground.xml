@@ -4,8 +4,26 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Clean Minimal Medical Cross Icon -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M48,32h12v16h16v12h-16v16h-12v-16h-16v-12h16z" />
+    <!-- Exact IASO brand symbol centered inside Android 66dp adaptive safe zone (scale 0.215 around 54,54) -->
+    <group
+        android:translateX="19.6"
+        android:translateY="19.6"
+        android:scaleX="0.215"
+        android:scaleY="0.215">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M268,160 A108,108 0 1,1 171.04,52.57"
+            android:strokeWidth="22"
+            android:strokeColor="#F6F4EE"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M160,119 L160,211"
+            android:strokeWidth="23"
+            android:strokeColor="#F6F4EE"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#D49B70"
+            android:pathData="M148,84 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0" />
+    </group>
 </vector>

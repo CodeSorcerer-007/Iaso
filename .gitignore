@@ -45,3 +45,9 @@ captures/
 # OS-specific
 .DS_Store
 Thumbs.db
+
+# Local /brag render workspace (shareable GIF is committed under docs/media/)
+brag-output/
+
+# Editor state
+.vscode/

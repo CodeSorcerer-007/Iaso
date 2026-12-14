@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 320 320">
+  <title>IASO — symbol</title>
+  <desc>An open circular cycle around a central I-shaped dose marker.</desc>
+  <circle cx="160" cy="160" r="108" fill="none" stroke="#24483C"
+          stroke-width="22" stroke-linecap="round" stroke-dasharray="520 159"/>
+  <path d="M 160 119 L 160 211" fill="none" stroke="#24483C"
+        stroke-width="23" stroke-linecap="round"/>
+  <circle cx="160" cy="84" r="12" fill="#D49B70"/>
+</svg>

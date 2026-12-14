@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="460" viewBox="0 0 1440 460">
+  <title>IASO — primary logo</title>
+  <desc>Custom open-cycle symbol and uppercase IASO wordmark. The cycle represents a supportive daily routine; the central I and accent dot represent a dose marker.</desc>
+  <g transform="translate(45 50)">
+    <circle cx="160" cy="160" r="108" fill="none" stroke="#24483C"
+            stroke-width="22" stroke-linecap="round" stroke-dasharray="520 159"/>
+    <path d="M 160 119 L 160 211" fill="none" stroke="#24483C"
+          stroke-width="23" stroke-linecap="round"/>
+    <circle cx="160" cy="84" r="12" fill="#D49B70"/>
+  </g>
+  <text x="460" y="272" fill="#192D26"
+        font-family="Arimo, Helvetica, Arial, sans-serif"
+        font-size="142" font-weight="600" letter-spacing="14">IASO</text>
+</svg>

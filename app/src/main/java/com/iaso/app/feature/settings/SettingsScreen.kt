@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.iaso.app.R
 import com.iaso.app.core.designsystem.AccessibleSwitchRow
+import com.iaso.app.core.designsystem.IasoBrandLockup
 import com.iaso.app.core.designsystem.IasoThemeTokens
 import com.iaso.app.core.designsystem.SwissPinPad
 import com.iaso.app.core.designsystem.SwissSectionHeader
@@ -381,6 +382,19 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(24.dp))
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    IasoBrandLockup(markSize = 28.dp, tileStyle = true)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.tagline),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
 
